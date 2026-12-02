@@ -239,17 +239,17 @@ export default function TicketPrintModal({ booking, onClose }) {
                   >
                     Passenger Itinerary Receipt
                   </div>
-                  <div
+                  <img
+                    src="/images/Taban%20Air%20Gradient%20Airline%20Logo.png"
+                    alt="Taban Air"
                     style={{
-                      fontSize: '20px',
-                      fontWeight: 800,
-                      letterSpacing: '-0.3px',
-                      color: '#0f172a',
-                      textTransform: 'uppercase'
+                      display: 'block',
+                      width: '66px',
+                      height: '66px',
+                      objectFit: 'contain',
+                      margin: '3px 0 2px'
                     }}
-                  >
-                    {booking.ValidatingCarrierName || 'Taban Airlines'}
-                  </div>
+                  />
                   <div
                     style={{
                       display: 'inline-block',
