@@ -244,8 +244,8 @@ export default function TicketPrintModal({ booking, onClose }) {
                     alt="Taban Air"
                     style={{
                       display: 'block',
-                      width: '66px',
-                      height: '66px',
+                      width: '100px',
+                      height: '100px',
                       objectFit: 'contain',
                       margin: '3px 0 2px'
                     }}
