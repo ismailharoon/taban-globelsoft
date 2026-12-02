@@ -22,6 +22,7 @@ import { formatCurrencyPKR, formatDateTime } from '../utils/exporters';
 import TicketPrintModal from '../components/TicketPrintModal';
 import ConfirmActionModal from '../components/ConfirmActionModal';
 import DateInputDDMMYYYY, { formatDateDDMMYYYY } from '../components/DateInputDDMMYYYY';
+import { getPassengerAgeError } from '../utils/passengerAge';
 
 const STATUS_TABS = [
   { key: 'Pending', label: 'Pending' },
@@ -208,6 +209,14 @@ export default function FlightBookings() {
 
   const handleSavePassengerEdit = async (e) => {
     e.preventDefault();
+    const ageError = getPassengerAgeError(
+      editingPax.passenger,
+      editingPax.departureDate
+    );
+    if (ageError) {
+      addToast(ageError, 'error');
+      return;
+    }
     try {
       await updatePassenger(
         editingPax.bookingId,
@@ -709,6 +718,10 @@ export default function FlightBookings() {
                                                   onClick={() =>
                                                     setEditingPax({
                                                       bookingId: booking.AirGroupBookingID,
+                                                      departureDate: booking.Segments
+                                                        ?.map((segment) => segment.DepartureDate)
+                                                        .filter(Boolean)
+                                                        .sort()[0],
                                                       passenger: { ...pax }
                                                     })
                                                   }
@@ -1057,8 +1070,19 @@ export default function FlightBookings() {
                       })
                     }
                     placeholder="DD/MM/YYYY"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                    className={`w-full px-3 py-2 rounded-lg border font-mono ${
+                      editingPax.passenger.DOB &&
+                      getPassengerAgeError(editingPax.passenger, editingPax.departureDate)
+                        ? 'border-red-500'
+                        : 'border-slate-300'
+                    }`}
                   />
+                  {editingPax.passenger.DOB &&
+                    getPassengerAgeError(editingPax.passenger, editingPax.departureDate) && (
+                      <p className="mt-1 text-[11px] text-red-600">
+                        {getPassengerAgeError(editingPax.passenger, editingPax.departureDate)}
+                      </p>
+                    )}
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Nationality</label>

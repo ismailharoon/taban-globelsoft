@@ -10,6 +10,7 @@ import {
   verifyTotpToken,
   buildOtpAuthUri
 } from '../utils/security';
+import { getPassengerAgeError } from '../utils/passengerAge';
 
 const PortalContext = createContext(null);
 const STORAGE_KEY = 'bookly_live_db_v2';
@@ -982,6 +983,17 @@ export function PortalProvider({ children }) {
 
     if (!Passengers.length) throw new Error('Please add at least one passenger.');
 
+    const passengerTravelDate = selectedSegments
+      .map((segment) => segment.DepartureDate)
+      .filter(Boolean)
+      .sort()[0];
+    for (let index = 0; index < Passengers.length; index++) {
+      const ageError = getPassengerAgeError(Passengers[index], passengerTravelDate);
+      if (ageError) {
+        throw new Error(`Passenger #${index + 1}: ${ageError}`);
+      }
+    }
+
     const adults = Passengers.filter((p) => p.PassengerType === 'Adult').length;
     const children = Passengers.filter((p) => p.PassengerType === 'Child').length;
     const infants = Passengers.filter((p) => p.PassengerType === 'Infant').length;
@@ -1487,6 +1499,29 @@ export function PortalProvider({ children }) {
   };
 
   const updatePassenger = async (bookingId, passengerId, paxData) => {
+    const targetBooking = (dbState.bookings || []).find(
+      (booking) => booking.AirGroupBookingID === bookingId
+    );
+    const targetPassenger = (targetBooking?.Passengers || []).find(
+      (passenger) => passenger.PassengerID === passengerId
+    );
+    const updatedPassenger = { ...targetPassenger, ...paxData };
+    const bookingSegmentIds =
+      targetBooking?.SegmentIDs?.length > 0
+        ? targetBooking.SegmentIDs
+        : targetBooking?.AirGroupSegmentID
+        ? [targetBooking.AirGroupSegmentID]
+        : (dbState.flights || []).find((flight) => flight.AirGroupID === targetBooking?.AirGroupID)
+            ?.SegmentIDs || [];
+    const departureDate = bookingSegmentIds
+      .map((id) => (dbState.segments || []).find((segment) => segment.AirGroupSegmentID === id))
+      .filter(Boolean)
+      .map((segment) => segment.DepartureDate)
+      .filter(Boolean)
+      .sort()[0];
+    const ageError = getPassengerAgeError(updatedPassenger, departureDate);
+    if (ageError) throw new Error(ageError);
+
     updateLocalDb((draft) => {
       const booking = draft.bookings.find((b) => b.AirGroupBookingID === bookingId);
       if (booking) {

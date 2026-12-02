@@ -28,6 +28,7 @@ import TicketPrintModal from '../components/TicketPrintModal';
 import FlightDateCalendar from '../components/FlightDateCalendar';
 import ConfirmActionModal from '../components/ConfirmActionModal';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
+import { getPassengerAgeError } from '../utils/passengerAge';
 
 const DEFAULT_MULTI_LEGS = [
   { id: 'leg-1', fromIata: 'KHI', toIata: 'IKA', departDate: '' },
@@ -269,6 +270,10 @@ export default function FlightPOS() {
         .filter(Boolean),
     [selectedSegmentIds, segments]
   );
+  const passengerTravelDate = selectedSegments
+    .map((segment) => segment.DepartureDate)
+    .filter(Boolean)
+    .sort()[0];
 
   const buildPassengerRows = (autoFillNTBA = false) => {
     const list = [];
@@ -476,6 +481,11 @@ export default function FlightPOS() {
           `Passenger #${i + 1}: Please enter First Name, Last Name & Passport Number (or click Fill NTBA).`,
           'error'
         );
+        return;
+      }
+      const ageError = getPassengerAgeError(p, passengerTravelDate);
+      if (ageError) {
+        addToast(`Passenger #${i + 1}: ${ageError}`, 'error');
         return;
       }
     }
@@ -1361,9 +1371,18 @@ export default function FlightPOS() {
                           value={p.DOB}
                           onChange={(iso) => updatePassengerField(idx, 'DOB', iso)}
                           placeholder="DD/MM/YYYY"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
+                          className={`w-28 px-2 py-1 rounded border font-mono text-center ${
+                            p.DOB && getPassengerAgeError(p, passengerTravelDate)
+                              ? 'border-red-500'
+                              : 'border-slate-300'
+                          }`}
                           required
                         />
+                        {p.DOB && getPassengerAgeError(p, passengerTravelDate) && (
+                          <p className="mt-1 max-w-36 text-[10px] text-red-600">
+                            {getPassengerAgeError(p, passengerTravelDate)}
+                          </p>
+                        )}
                       </td>
                       <td className="py-2 px-2.5">
                         <input
