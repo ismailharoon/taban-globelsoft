@@ -20,7 +20,8 @@ import {
   AlertTriangle,
   Info,
   ShieldCheck,
-  KeyRound
+  KeyRound,
+  PlaneLanding
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import BooklyLogo from './BooklyLogo';
@@ -39,7 +40,8 @@ const navSections = [
     items: [
       { to: '/FlightPOS', label: 'Search Flight', urdu: 'فلائٹ سرچ', icon: ShoppingBag, permKey: 'searchFlight' },
       { to: '/FlightBookings', label: 'Reservations & Tickets', urdu: 'ریزرویشنز اور ٹکٹس', icon: Ticket, badgeKey: 'pending', permKey: 'bookings' },
-      { to: '/SegmentManagement', label: 'Routes & Seat Inventory', urdu: 'روٹس اور سیٹ انوینٹری', icon: Layers, adminOnly: true, permKey: 'segments' }
+      { to: '/SegmentManagement', label: 'Routes & Seat Inventory', urdu: 'روٹس اور سیٹ انوینٹری', icon: Layers, adminOnly: true, permKey: 'segments' },
+      { to: '/FlownFlights', label: 'Flown', urdu: 'مکمل شدہ پروازیں', icon: PlaneLanding, adminOnly: true, permKey: 'segments' }
     ]
   },
   {

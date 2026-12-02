@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { formatCurrencyPKR, formatDateTime, downloadAgentStatementExcel } from '../utils/exporters';
+import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 
 const INITIAL_AGENT_FORM = {
   CompanyName: '',
@@ -890,18 +891,18 @@ export default function ManageSubAgents() {
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg text-[11px]">
                     <span>From:</span>
-                    <input
-                      type="date"
+                    <DateInputDDMMYYYY
                       value={statementFrom}
-                      onChange={(e) => setStatementFrom(e.target.value)}
-                      className="bg-transparent text-white border-b border-white/30 focus:outline-none text-[11px]"
+                      onChange={(iso) => setStatementFrom(iso)}
+                      placeholder="DD/MM/YYYY"
+                      className="w-22 bg-transparent text-white placeholder-white/50 border-b border-white/30 focus:outline-none text-[11px] font-mono text-center"
                     />
                     <span>To:</span>
-                    <input
-                      type="date"
+                    <DateInputDDMMYYYY
                       value={statementTo}
-                      onChange={(e) => setStatementTo(e.target.value)}
-                      className="bg-transparent text-white border-b border-white/30 focus:outline-none text-[11px]"
+                      onChange={(iso) => setStatementTo(iso)}
+                      placeholder="DD/MM/YYYY"
+                      className="w-22 bg-transparent text-white placeholder-white/50 border-b border-white/30 focus:outline-none text-[11px] font-mono text-center"
                     />
                   </div>
                   <button

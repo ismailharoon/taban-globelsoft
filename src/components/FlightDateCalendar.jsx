@@ -24,15 +24,9 @@ function toYmd(year, monthIndex, day) {
 
 function formatDisplayDate(ymd) {
   if (!ymd) return '';
-  const parts = ymd.split('-');
+  const parts = String(ymd).slice(0, 10).split('-');
   if (parts.length !== 3) return ymd;
-  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  if (isNaN(d.getTime())) return ymd;
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export default function FlightDateCalendar({

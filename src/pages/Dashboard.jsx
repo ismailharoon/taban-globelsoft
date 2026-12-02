@@ -19,11 +19,22 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { formatCurrencyPKR, formatShortDate } from '../utils/exporters';
+import { formatDateDDMMYYYY } from '../components/DateInputDDMMYYYY';
 import TicketPrintModal from '../components/TicketPrintModal';
 import ConfirmActionModal from '../components/ConfirmActionModal';
 
 export default function Dashboard() {
-  const { user, isSubAgent, stats, bookings, segments, subAgents, cancelBooking, issueTicket } = usePortal();
+  const {
+    user,
+    isSubAgent,
+    stats,
+    bookings,
+    activeSegments = [],
+    flownSegments = [],
+    subAgents,
+    cancelBooking,
+    issueTicket
+  } = usePortal();
   const navigate = useNavigate();
   const [printBooking, setPrintBooking] = useState(null);
   const [expandedRows, setExpandedRows] = useState({});
@@ -349,7 +360,7 @@ export default function Dashboard() {
                                         </span>{' '}
                                         <span className="text-slate-500">({p.PassengerType})</span>
                                         <div className="text-[10px] text-slate-500 font-mono">
-                                          Passport: {p.PassportNumber} • DOB: {p.DOB}
+                                          Passport: {p.PassportNumber} • DOB: {formatDateDDMMYYYY(p.DOB)}
                                         </div>
                                       </div>
                                       {p.TicketNumber && (
@@ -576,19 +587,29 @@ export default function Dashboard() {
                 Real-time seat availability across scheduled routes
               </p>
             </div>
-            <button
-              onClick={() => navigate('/SegmentManagement')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-[#1B3664] transition cursor-pointer"
-            >
-              View All Sectors &rarr;
-            </button>
+            <div className="flex items-center gap-2">
+              {flownSegments.length > 0 && (
+                <button
+                  onClick={() => navigate('/FlownFlights')}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition cursor-pointer"
+                >
+                  Flown ({flownSegments.length})
+                </button>
+              )}
+              <button
+                onClick={() => navigate('/SegmentManagement')}
+                className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-[#1B3664] transition cursor-pointer"
+              >
+                View All Sectors &rarr;
+              </button>
+            </div>
           </div>
 
           <div className="p-5">
-            {segments.length === 0 ? (
+            {activeSegments.length === 0 ? (
               <div className="py-10 text-center border border-dashed border-slate-200 rounded-xl">
                 <p className="text-xs text-slate-500 mb-3">
-                  No flight segments created yet.
+                  No active upcoming flight segments scheduled.
                 </p>
                 <button
                   onClick={() => navigate('/SegmentManagement')}
@@ -600,7 +621,7 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {segments.map((seg) => {
+                {activeSegments.map((seg) => {
                   const total = Number(seg.TotalSeats) || 160;
                   const left = Number(seg.SeatsLeft ?? seg.TotalSeats) || 0;
                   const sold = Math.max(0, total - left);

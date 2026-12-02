@@ -84,6 +84,51 @@ function loadLocalDb() {
   return fresh;
 }
 
+export function getLocalTodayYmd(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getSegmentDepartureYmd(seg) {
+  const rawDate = String(seg?.DepartureDate || '').trim();
+  const isoMatch = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
+  const displayMatch = rawDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/);
+  const year = Number(isoMatch?.[1] || displayMatch?.[3]);
+  const month = Number(isoMatch?.[2] || displayMatch?.[2]);
+  const day = Number(isoMatch?.[3] || displayMatch?.[1]);
+  if (!year || !month || !day) return null;
+
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function isSegmentFlown(seg, now = new Date()) {
+  const departureYmd = getSegmentDepartureYmd(seg);
+  return Boolean(departureYmd && departureYmd < getLocalTodayYmd(now));
+}
+
+export function sortSegmentsChronological(list = []) {
+  const pkAirports = ['KHI', 'LHE', 'ISB', 'PEW', 'MUX', 'SKT', 'UET'];
+  return [...list].sort((a, b) => {
+    const da = getSegmentDepartureYmd(a) || '9999-99-99';
+    const db = getSegmentDepartureYmd(b) || '9999-99-99';
+    if (da !== db) return da.localeCompare(db);
+    const aFromPk = pkAirports.includes(String(a?.DepartureIata || '').toUpperCase()) ? 0 : 1;
+    const bFromPk = pkAirports.includes(String(b?.DepartureIata || '').toUpperCase()) ? 0 : 1;
+    if (aFromPk !== bFromPk) return aFromPk - bFromPk;
+    return String(a?.DepartureDate || '').localeCompare(String(b?.DepartureDate || ''));
+  });
+}
+
 export function isSegmentOpenForBooking(seg, nowMs = Date.now()) {
   if (!seg || !seg.DepartureDate) return true;
   const datePart = String(seg.DepartureDate).slice(0, 10);
@@ -311,12 +356,12 @@ function computeEnriched(db) {
       activeTier = chosenTier;
       activeTierSeatsLeft = tierLeftArr[chosenTier - 1] ?? 0;
       const pfx = `Tier${chosenTier}`;
-      adultPrice = Number(s[`${pfx}AdultPrice`] ?? s.AdultPrice) || 0;
-      childPrice = Number(s[`${pfx}ChildPrice`] ?? s.ChildPrice) || 0;
-      infantPrice = Number(s[`${pfx}InfantPrice`] ?? s.InfantPrice) || 0;
-      returnAdultPrice = Number(s[`${pfx}ReturnAdultPrice`] ?? s.ReturnAdultPrice) || 0;
-      returnChildPrice = Number(s[`${pfx}ReturnChildPrice`] ?? s.ReturnChildPrice) || 0;
-      returnInfantPrice = Number(s[`${pfx}ReturnInfantPrice`] ?? s.ReturnInfantPrice) || 0;
+      adultPrice = Number(s[`${pfx}AdultPrice`]) || Number(s.AdultPrice) || 0;
+      childPrice = Number(s[`${pfx}ChildPrice`]) || Number(s.ChildPrice) || 0;
+      infantPrice = Number(s[`${pfx}InfantPrice`]) || Number(s.InfantPrice) || 0;
+      returnAdultPrice = Number(s[`${pfx}ReturnAdultPrice`]) || Number(s.ReturnAdultPrice) || 0;
+      returnChildPrice = Number(s[`${pfx}ReturnChildPrice`]) || Number(s.ReturnChildPrice) || 0;
+      returnInfantPrice = Number(s[`${pfx}ReturnInfantPrice`]) || Number(s.ReturnInfantPrice) || 0;
     }
 
     return {
@@ -463,6 +508,12 @@ function computeEnriched(db) {
   );
   const adminUsers = hasMasterInDb ? rawAdmins : [DEFAULT_MASTER_ADMIN, ...rawAdmins];
 
+  const sortedSegments = sortSegmentsChronological(segments);
+  const activeSegments = sortedSegments.filter((s) => !isSegmentFlown(s));
+  const flownSegments = [...sortedSegments.filter((s) => isSegmentFlown(s))].sort((a, b) =>
+    String(b?.DepartureDate || '').localeCompare(String(a?.DepartureDate || ''))
+  );
+
   return {
     stats: {
       TotalSubAgents: (db.subAgents || []).length,
@@ -473,7 +524,9 @@ function computeEnriched(db) {
     airports: initialSeedData.airports,
     airlines: db.airlines || initialSeedData.airlines || [],
     suppliers: db.suppliers || initialSeedData.suppliers || [],
-    segments,
+    segments: sortedSegments,
+    activeSegments,
+    flownSegments,
     flights,
     bookings,
     subAgents: db.subAgents || [],
@@ -1003,7 +1056,9 @@ export function PortalProvider({ children }) {
       LastName: (p.LastName || 'NTBA').toUpperCase(),
       PersianFirstName: p.PersianFirstName || '',
       PersianLastName: p.PersianLastName || '',
-      Gender: p.Gender || (p.Title === 'MRS' || p.Title === 'MISS' ? 'Female' : 'Male'),
+      Gender:
+        p.Gender ||
+        (p.Title === 'MRS' || p.Title === 'MS' || p.Title === 'MISS' ? 'Female' : 'Male'),
       DOB: p.DOB || '1990-01-01',
       Nationality: (p.Nationality || 'PAK').toUpperCase(),
       NationalId: p.NationalId || '',
@@ -2106,6 +2161,8 @@ export function PortalProvider({ children }) {
         airlines: enriched.airlines,
         suppliers: enriched.suppliers,
         segments: enriched.segments,
+        activeSegments: enriched.activeSegments,
+        flownSegments: enriched.flownSegments,
         flights: enriched.flights,
         bookings: visibleBookings,
         subAgents: visibleSubAgents,

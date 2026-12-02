@@ -21,6 +21,7 @@ import { usePortal } from '../context/PortalContext';
 import { formatCurrencyPKR, formatDateTime } from '../utils/exporters';
 import TicketPrintModal from '../components/TicketPrintModal';
 import ConfirmActionModal from '../components/ConfirmActionModal';
+import DateInputDDMMYYYY, { formatDateDDMMYYYY } from '../components/DateInputDDMMYYYY';
 
 const STATUS_TABS = [
   { key: 'Pending', label: 'Pending' },
@@ -689,14 +690,14 @@ export default function FlightBookings() {
                                             {pax.LastName}
                                           </td>
                                           <td className="py-2 px-3">{pax.Gender}</td>
-                                          <td className="py-2 px-3 font-mono">{pax.DOB}</td>
+                                          <td className="py-2 px-3 font-mono">{formatDateDDMMYYYY(pax.DOB) || '-'}</td>
                                           <td className="py-2 px-3">{pax.Nationality}</td>
                                           <td className="py-2 px-3 font-mono font-medium">
                                             {pax.PassportNumber}
                                           </td>
                                           <td className="py-2 px-3 text-[11px] font-mono">
-                                            <div>Iss: {pax.PassportIssueDate || '-'}</div>
-                                            <div>Exp: {pax.PassportExpiryDate || '-'}</div>
+                                            <div>Iss: {formatDateDDMMYYYY(pax.PassportIssueDate) || '-'}</div>
+                                            <div>Exp: {formatDateDDMMYYYY(pax.PassportExpiryDate) || '-'}</div>
                                           </td>
                                           <td className="py-2 px-3 font-mono font-semibold text-[#1B3664]">
                                             {pax.TicketNumber || 'Not Issued'}
@@ -953,19 +954,41 @@ export default function FlightBookings() {
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Title</label>
                   <select
-                    value={editingPax.passenger.Title || 'MR'}
-                    onChange={(e) =>
+                    value={
+                      editingPax.passenger.PassengerType === 'Adult' &&
+                      editingPax.passenger.Title === 'MISS'
+                        ? 'MS'
+                        : editingPax.passenger.Title || 'MR'
+                    }
+                    onChange={(e) => {
+                      const nextTitle = e.target.value;
+                      const nextGender =
+                        nextTitle === 'MRS' || nextTitle === 'MS' || nextTitle === 'MISS'
+                          ? 'Female'
+                          : 'Male';
                       setEditingPax({
                         ...editingPax,
-                        passenger: { ...editingPax.passenger, Title: e.target.value }
-                      })
-                    }
+                        passenger: {
+                          ...editingPax.passenger,
+                          Title: nextTitle,
+                          Gender: nextGender
+                        }
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   >
-                    <option value="MR">MR</option>
-                    <option value="MRS">MRS</option>
-                    <option value="MSTR">MSTR</option>
-                    <option value="MISS">MISS</option>
+                    {editingPax.passenger.PassengerType === 'Adult' || !editingPax.passenger.PassengerType ? (
+                      <>
+                        <option value="MR">MR</option>
+                        <option value="MRS">MRS</option>
+                        <option value="MS">MS</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="MSTR">MSTR</option>
+                        <option value="MISS">MISS</option>
+                      </>
+                    )}
                   </select>
                 </div>
                 <div>
@@ -1025,16 +1048,16 @@ export default function FlightBookings() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Date of Birth</label>
-                  <input
-                    type="date"
+                  <DateInputDDMMYYYY
                     value={editingPax.passenger.DOB || ''}
-                    onChange={(e) =>
+                    onChange={(iso) =>
                       setEditingPax({
                         ...editingPax,
-                        passenger: { ...editingPax.passenger, DOB: e.target.value }
+                        passenger: { ...editingPax.passenger, DOB: iso }
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    placeholder="DD/MM/YYYY"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
                   />
                 </div>
                 <div>
@@ -1076,30 +1099,30 @@ export default function FlightBookings() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Passport Issue Date</label>
-                  <input
-                    type="date"
+                  <DateInputDDMMYYYY
                     value={editingPax.passenger.PassportIssueDate || ''}
-                    onChange={(e) =>
+                    onChange={(iso) =>
                       setEditingPax({
                         ...editingPax,
-                        passenger: { ...editingPax.passenger, PassportIssueDate: e.target.value }
+                        passenger: { ...editingPax.passenger, PassportIssueDate: iso }
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    placeholder="DD/MM/YYYY"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
                   />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Passport Expiry Date</label>
-                  <input
-                    type="date"
+                  <DateInputDDMMYYYY
                     value={editingPax.passenger.PassportExpiryDate || ''}
-                    onChange={(e) =>
+                    onChange={(iso) =>
                       setEditingPax({
                         ...editingPax,
-                        passenger: { ...editingPax.passenger, PassportExpiryDate: e.target.value }
+                        passenger: { ...editingPax.passenger, PassportExpiryDate: iso }
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    placeholder="DD/MM/YYYY"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
                   />
                 </div>
                 <div>

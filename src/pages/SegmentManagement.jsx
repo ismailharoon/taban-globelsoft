@@ -19,6 +19,7 @@ import {
   downloadWordManifest,
   downloadSegmentSlabReportExcel
 } from '../utils/exporters';
+import { DateTimeInputDDMMYYYY, formatDateDDMMYYYY } from '../components/DateInputDDMMYYYY';
 
 const INITIAL_SEGMENT_FORM = {
   FlightNumber: '',
@@ -111,9 +112,10 @@ const INITIAL_SEGMENT_FORM = {
   InfantTaxSupplier: 0
 };
 
-export default function SegmentManagement() {
+export default function SegmentManagement({ flownMode = false }) {
   const {
-    segments,
+    activeSegments = [],
+    flownSegments = [],
     flights,
     bookings,
     airports,
@@ -122,6 +124,8 @@ export default function SegmentManagement() {
     deleteSegment,
     addToast
   } = usePortal();
+
+  const displayedSegments = flownMode ? flownSegments : activeSegments;
 
   const [showEditor, setShowEditor] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -540,19 +544,23 @@ export default function SegmentManagement() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#1B3664]">
-            Route Schedule, Seat Allocation & Manifest Exports
+            {flownMode
+              ? 'Completed & Past Flight Sectors Archive'
+              : 'Route Schedule, Seat Allocation & Manifest Exports'}
           </span>
           <h1 className="font-display font-semibold text-xl text-slate-900 mt-0.5">
-            Routes & Seat Inventory
+            {flownMode ? 'Flown' : 'Routes & Seat Inventory'}
           </h1>
         </div>
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B3664] hover:bg-[#0F172A] text-white font-medium text-xs transition shadow-xs cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Flight Sector</span>
-        </button>
+        {!flownMode && (
+          <button
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1B3664] hover:bg-[#0F172A] text-white font-medium text-xs transition shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Flight Sector</span>
+          </button>
+        )}
       </div>
 
       {/* Segments Table */}
@@ -571,14 +579,16 @@ export default function SegmentManagement() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {segments.length === 0 ? (
+              {displayedSegments.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-500">
-                    No flight segments added yet. Click &ldquo;Add Flight Segment&rdquo; to create your first sector.
+                    {flownMode
+                      ? 'No flown flights yet. Past flights automatically appear here once their flight date has passed.'
+                      : 'No active flight segments added yet. Click "Create Flight Sector" to create your first sector.'}
                   </td>
                 </tr>
               ) : (
-                segments.map((seg) => {
+                displayedSegments.map((seg) => {
                   const adtBag = seg.BaggageADT ?? seg.BaggageCountADT ?? '20';
                   return (
                     <tr key={seg.AirGroupSegmentID} className="hover:bg-slate-50 transition">
@@ -811,7 +821,7 @@ export default function SegmentManagement() {
                           <td className="py-2 px-3 font-medium">{p.FirstName}</td>
                           <td className="py-2 px-3">{p.PassengerType}</td>
                           <td className="py-2 px-3 font-mono">{p.PassportNumber}</td>
-                          <td className="py-2 px-3 font-mono">{p.DOB}</td>
+                          <td className="py-2 px-3 font-mono">{formatDateDDMMYYYY(p.DOB)}</td>
                           <td className="py-2 px-3 font-mono font-semibold text-[#1B3664]">{p.PNR}</td>
                           <td className="py-2 px-3 font-mono">{p.TicketNumber || 'PENDING'}</td>
                         </tr>
@@ -1078,12 +1088,11 @@ export default function SegmentManagement() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Departure Date & Time *</label>
-                  <input
-                    type="datetime-local"
+                  <label className="block font-medium text-slate-700 mb-1">Departure Date & Time (DD/MM/YYYY) *</label>
+                  <DateTimeInputDDMMYYYY
                     value={form.DepartureDate?.slice(0, 16) || ''}
-                    onChange={(e) => setForm({ ...form, DepartureDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none"
+                    onChange={(val) => setForm({ ...form, DepartureDate: val })}
+                    className="px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none"
                     required
                   />
                 </div>
@@ -1102,12 +1111,11 @@ export default function SegmentManagement() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Arrival Date & Time *</label>
-                  <input
-                    type="datetime-local"
+                  <label className="block font-medium text-slate-700 mb-1">Arrival Date & Time (DD/MM/YYYY) *</label>
+                  <DateTimeInputDDMMYYYY
                     value={form.ArrivalDate?.slice(0, 16) || ''}
-                    onChange={(e) => setForm({ ...form, ArrivalDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none"
+                    onChange={(val) => setForm({ ...form, ArrivalDate: val })}
+                    className="px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none"
                     required
                   />
                 </div>

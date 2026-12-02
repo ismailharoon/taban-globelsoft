@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { formatCurrencyPKR, formatDateTime, formatShortDate } from '../utils/exporters';
+import { DateTimeInputDDMMYYYY } from '../components/DateInputDDMMYYYY';
 
 const INITIAL_FLIGHT_FORM = {
   Title: '',
@@ -400,11 +401,10 @@ export default function FlightManagement() {
                 </div>
                 <div>
                   <label className="block font-bold text-[#0B0A09] mb-1">Time Limit</label>
-                  <input
-                    type="datetime-local"
+                  <DateTimeInputDDMMYYYY
                     value={form.TimeLimit?.slice(0, 16) || ''}
-                    onChange={(e) => setForm({ ...form, TimeLimit: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-neutral-300"
+                    onChange={(val) => setForm({ ...form, TimeLimit: val })}
+                    className="px-3 py-2 rounded-xl border border-neutral-300"
                   />
                 </div>
                 <div>

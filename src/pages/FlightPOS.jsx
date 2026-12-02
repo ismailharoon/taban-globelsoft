@@ -27,6 +27,7 @@ import { formatCurrencyPKR, formatDateTime, formatShortDate } from '../utils/exp
 import TicketPrintModal from '../components/TicketPrintModal';
 import FlightDateCalendar from '../components/FlightDateCalendar';
 import ConfirmActionModal from '../components/ConfirmActionModal';
+import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
 
 const DEFAULT_MULTI_LEGS = [
   { id: 'leg-1', fromIata: 'KHI', toIata: 'IKA', departDate: '' },
@@ -38,7 +39,7 @@ export default function FlightPOS() {
     user,
     isSubAgent,
     bookings,
-    segments,
+    activeSegments: segments = [],
     subAgents,
     airports,
     createBooking,
@@ -385,7 +386,7 @@ export default function FlightPOS() {
       const next = [...prev];
       const updated = { ...next[idx], [field]: val };
       if (field === 'Title') {
-        if (val === 'MRS' || val === 'MISS') updated.Gender = 'Female';
+        if (val === 'MRS' || val === 'MS' || val === 'MISS') updated.Gender = 'Female';
         if (val === 'MR' || val === 'MSTR') updated.Gender = 'Male';
       }
       next[idx] = updated;
@@ -1307,7 +1308,7 @@ export default function FlightPOS() {
                             <>
                               <option value="MR">MR</option>
                               <option value="MRS">MRS</option>
-                              <option value="MISS">MISS</option>
+                              <option value="MS">MS</option>
                             </>
                           ) : (
                             <>
@@ -1356,11 +1357,11 @@ export default function FlightPOS() {
                         />
                       </td>
                       <td className="py-2 px-2.5">
-                        <input
-                          type="date"
+                        <DateInputDDMMYYYY
                           value={p.DOB}
-                          onChange={(e) => updatePassengerField(idx, 'DOB', e.target.value)}
-                          className="px-2 py-1 rounded border border-slate-300 font-mono"
+                          onChange={(iso) => updatePassengerField(idx, 'DOB', iso)}
+                          placeholder="DD/MM/YYYY"
+                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
                           required
                         />
                       </td>
@@ -1377,23 +1378,23 @@ export default function FlightPOS() {
                         />
                       </td>
                       <td className="py-2 px-2.5">
-                        <input
-                          type="date"
+                        <DateInputDDMMYYYY
                           value={p.PassportIssueDate}
-                          onChange={(e) =>
-                            updatePassengerField(idx, 'PassportIssueDate', e.target.value)
+                          onChange={(iso) =>
+                            updatePassengerField(idx, 'PassportIssueDate', iso)
                           }
-                          className="px-2 py-1 rounded border border-slate-300 font-mono"
+                          placeholder="DD/MM/YYYY"
+                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
                         />
                       </td>
                       <td className="py-2 px-2.5">
-                        <input
-                          type="date"
+                        <DateInputDDMMYYYY
                           value={p.PassportExpiryDate}
-                          onChange={(e) =>
-                            updatePassengerField(idx, 'PassportExpiryDate', e.target.value)
+                          onChange={(iso) =>
+                            updatePassengerField(idx, 'PassportExpiryDate', iso)
                           }
-                          className="px-2 py-1 rounded border border-slate-300 font-mono"
+                          placeholder="DD/MM/YYYY"
+                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
                         />
                       </td>
                     </tr>

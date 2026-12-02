@@ -8,6 +8,7 @@ import FlightBookings from './pages/FlightBookings';
 import FlightManagement from './pages/FlightManagement';
 import FlightPOS from './pages/FlightPOS';
 import SegmentManagement from './pages/SegmentManagement';
+import FlownFlights from './pages/FlownFlights';
 import ManageSubAgents from './pages/ManageSubAgents';
 import ManageAdmins from './pages/ManageAdmins';
 
@@ -89,6 +90,14 @@ export default function App() {
         element={
           <ProtectedShell adminOnly permKey="segments">
             <SegmentManagement />
+          </ProtectedShell>
+        }
+      />
+      <Route
+        path="/FlownFlights"
+        element={
+          <ProtectedShell adminOnly permKey="segments">
+            <FlownFlights />
           </ProtectedShell>
         }
       />
