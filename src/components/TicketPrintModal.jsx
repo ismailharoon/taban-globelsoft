@@ -237,7 +237,7 @@ export default function TicketPrintModal({ booking, onClose }) {
                       marginBottom: '3px'
                     }}
                   >
-                    IATA Electronic Ticket &bull; Passenger Itinerary Receipt
+                    Passenger Itinerary Receipt
                   </div>
                   <div
                     style={{
@@ -489,7 +489,7 @@ export default function TicketPrintModal({ booking, onClose }) {
                           </span>
                         </div>
                         <div style={{ fontWeight: 700, color: '#334155', fontSize: '10.5px', letterSpacing: '0.4px' }}>
-                          STATUS: HK1 CONFIRMED
+                          STATUS: CONFIRMED
                         </div>
                       </div>
 
@@ -638,7 +638,7 @@ export default function TicketPrintModal({ booking, onClose }) {
                   marginBottom: '8px'
                 }}
               >
-                Passenger &amp; Electronic Ticket Manifest ({passengers.length})
+                Passenger Details
               </div>
 
               <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', overflow: 'hidden' }}>
@@ -656,7 +656,7 @@ export default function TicketPrintModal({ booking, onClose }) {
                       }}
                     >
                       <th style={{ padding: '9px 12px', width: '36px' }}>#</th>
-                      <th style={{ padding: '9px 12px' }}>Passenger Name (IATA Format)</th>
+                      <th style={{ padding: '9px 12px' }}>Passenger Name</th>
                       <th style={{ padding: '9px 12px' }}>Type</th>
                       <th style={{ padding: '9px 12px' }}>Date of Birth</th>
                       <th style={{ padding: '9px 12px' }}>Nat.</th>
@@ -881,23 +881,53 @@ export default function TicketPrintModal({ booking, onClose }) {
                   marginBottom: '8px'
                 }}
               >
-                Important Passenger Notices &amp; Conditions of Carriage
+                Disclaimer
               </div>
 
               <div style={{ fontSize: '10.5px', lineHeight: '1.6', color: '#334155' }}>
-                <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>
-                  داشتن ویزا ،معتبر واچر هتل و بلیط برگشت برای مسافران ایرانی هنگام ورود به پاکستان الزامی است
+                <div
+                  dir="rtl"
+                  style={{ fontWeight: 700, color: '#0f172a', marginBottom: '8px', textAlign: 'right' }}
+                >
+                  داشتن ویزا، معتبر و بلیط برگشت برای مسافران ایرانی هنگام ورود به پاکستان الزامی است
                 </div>
-                <div style={{ marginBottom: '6px' }}>
-                  اگر از خروج یا ورود مسافران ایرانی توسط پلیس مهاجرت و گذرنامه جلوگیری شود تمام هزینه‌های مربوطه از جمله حمل و نقل برگشت و ،اقامتبر عهده مسافر خواهد بود شرکت هواپیمایی تابان هیچ مسئولیتی در این زمینه ندارد
+                <div
+                  style={{
+                    fontWeight: 800,
+                    color: '#0f172a',
+                    borderBottom: '1px solid #e2e8f0',
+                    paddingBottom: '5px',
+                    marginBottom: '6px'
+                  }}
+                >
+                  Ticket Terms and Conditions
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '3px 18px', color: '#475569' }}>
-                  <div>&bull; Check-in counters close strictly 3 hours prior to departure.</div>
-                  <div>&bull; Tickets are non-refundable, non-transferable, and non-endorsable.</div>
-                  <div>&bull; Valid passport and visa must be presented at check-in and boarding.</div>
-                  <div>&bull; Passengers must carry a minimum of USD 350 for immigration check.</div>
-                  <div>&bull; Each passenger must submit four (4) copies of their visa at boarding.</div>
-                  <div>&bull; No refund applies in cases of no-show, offload, or force majeure.</div>
+                <div
+                  dir="rtl"
+                  style={{ marginBottom: '8px', textAlign: 'right' }}
+                >
+                  اگر از ورود و خروج مسافران ایرانی توسط پلیس مهاجرت و گذرنامه جلوگیری شود تمام هزینه های امور از جمله حمل و نقل و گشت و اقامت بر عهده مسافر می باشد، بورد شرکت هواپیمایی تابان هیچ مسئولیتی در این زمینه ندارد
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 18px', color: '#475569' }}>
+                  <div>Passengers must check in at least 3 hours prior to scheduled departure.</div>
+                  <div>The Airline accepts no liability for valuables in checked or unchecked baggage.</div>
+                  <div>Flight schedules and times are not guaranteed. In case of delay, cancellation, or denied boarding, the Airline's liability is limited to refund of the unused portion of the ticket, in accordance with fare rules.</div>
+                  <div>Tickets are non-transferable and non-endorsable.</div>
+                  <div>Excess baggage charges apply. Prohibited or dangerous items must not be carried.</div>
+                  <div>All tickets are non refundable.</div>
+                  <div>Refunds, if permitted, shall be processed at the place of ticket issuance upon presentation of the original ticket and required Airline endorsement.</div>
+                  <div>All known taxes are collected at booking; additional taxes may be payable at departure.</div>
+                  <div>Valid passport and visa must be presented at check-in and boarding.</div>
+                  <div>In cases of Force Majeure (including war, security or operational disruptions, or flight cancellation), Taban Airline may, at its sole discretion, re-accommodate the passenger or issue a travel voucher for unused sectors.</div>
+                  <div>If re-accommodation involves a higher fare, the passenger shall pay the difference; no refund shall apply for lower fare alternatives.</div>
+                  <div>No refund shall be due in cases of no-show or offload.</div>
+                  <div>Passengers must carry a minimum of USD 350 and present it upon request at check-in.</div>
+                  <div>Purchase of this ticket constitutes acceptance of the Airline's Conditions of Carriage and liability limitations.</div>
+                  <div>In case of force majeure, war, flight cancellation, or any changes initiated by Taban Airline or CAA Iran, tickets will be non-refundable.</div>
+                  <div>Each passenger is required to submit four (4) copies of their visa at the boarding counter.</div>
+                </div>
+                <div style={{ marginTop: '8px', fontWeight: 700, color: '#0f172a' }}>
+                  I have read all the terms and conditions above mentioned and accepted them before purchasing the tickets.
                 </div>
               </div>
             </div>
