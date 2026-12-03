@@ -217,24 +217,23 @@ const EXCEL_COL_LETTERS = [
 
 /**
  * Pure RGB OpenXML Stylesheet matching KHI-IKA-27OCT26-7212.xlsx:
- *  - fillId="2": #DCDCDC (Grey header rows 1 & 3)
- *  - fillId="3": #FFFF00 (Yellow flight info row 2)
- *  - fillId="4": #8DB4E2 (Cornflower Blue passenger rows 4+)
+ *  - fillId="2": #C0C0C0 (Grey header rows 2 & 6)
+ *  - fillId="3": #FFFF00 (Yellow flight info row 3)
+ *  - fillId="4": #8DB4E2 (Cornflower Blue passenger rows 7+)
  */
 const REFERENCE_EXCEL_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="4">
-    <font><sz val="10"/><color rgb="FF000000"/><name val="Arial"/><charset val="1"/></font>
-    <font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>
-    <font><sz val="22"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>
-    <font><sz val="10"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>
+  <fonts count="3">
+    <font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>
+    <font><b/><sz val="14"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>
+    <font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>
   </fonts>
   <fills count="5">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFDCDCDC"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF8DB4E2"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFC0C0C0"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF8DB4E2"/></patternFill></fill>
   </fills>
   <borders count="1">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -242,31 +241,39 @@ const REFERENCE_EXCEL_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standal
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="9">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
-    <xf numFmtId="16" fontId="1" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="left"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left"/></xf>
+  <cellXfs count="5">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
   </cellStyles>
   <dxfs count="0"/>
-  <tableStyles count="0" defaultTableStyle="TableStyleMedium9" defaultPivotStyle="PivotStyleLight16"/>
+  <tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>
 </styleSheet>`;
 
+function formatExcelFlightDateFull(dtStr) {
+  if (!dtStr) return '08-Dec-2026';
+  const d = new Date(dtStr);
+  if (isNaN(d.getTime())) return dtStr;
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mmm = MONTHS_TITLE[d.getMonth()];
+  const yyyy = d.getFullYear();
+  return `${dd}-${mmm}-${yyyy}`;
+}
+
 /**
- * Excel Export matching reference file: KHI-IKA-27OCT26-7212.xlsx
- * Includes exact colors/fills:
- *  - Row 1 (A1:D1): Grey (#DCDCDC) fill - From | To | Flight No | Flight Date
- *  - Row 2 (A2:D2): Yellow (#FFFF00) fill - KHI | IKA | 7212 | 27-Oct (numFmtId=16 d-mmm)
- *  - Row 3 (A3:R3): Grey (#DCDCDC) fill - R | Action | Age Type (A,C,I) | ... | Cabin
- *  - Row 4+ (A4:R...): Blue (#8DB4E2) fill - Passenger rows
+ * Excel Export matching airport reference file: Passenger_List_148.xlsx
+ * Exact structure, styles, fonts, gaps, and widths:
+ *  - Row 1 (A1:D1 merged): Bold 14pt centered - TABAN AIR :: Passengers List
+ *  - Row 2 (A2:D2): Bold + Grey (#C0C0C0) - From | To | Flight No | Flight Date
+ *  - Row 3 (A3:D3): Yellow (#FFFF00) - IKA | KHI | 7211 | 08-Dec-2026
+ *  - Rows 4-5: 2 blank gap rows
+ *  - Row 6 (A6:R6): Bold + Grey (#C0C0C0) - R | Action | Age Type (A,C,I) | ... | Cabin
+ *  - Row 7+ (A7:R...): Blue (#8DB4E2) - Passenger rows
  */
 export function downloadExcelManifest(segment, passengers = []) {
   // Only export passengers from issued tickets (if BookingStatus is provided)
@@ -299,9 +306,6 @@ export function downloadExcelManifest(segment, passengers = []) {
 
   const makeStringCell = (cellRef, styleIdx, text) => {
     const str = String(text ?? '');
-    if (str === '') {
-      return `<c r="${cellRef}" s="${styleIdx}"/>`;
-    }
     const sIdx = getSharedStringIndex(str);
     return `<c r="${cellRef}" s="${styleIdx}" t="s"><v>${sIdx}</v></c>`;
   };
@@ -312,39 +316,38 @@ export function downloadExcelManifest(segment, passengers = []) {
 
   const xmlRows = [];
 
-  // Row 1: Grey header (From | To | Flight No | Flight Date) -> s="1"
-  const row1Headers = ['From', 'To', 'Flight No', 'Flight Date'];
-  const row1Cells = row1Headers
-    .map((h, i) => makeStringCell(`${EXCEL_COL_LETTERS[i]}1`, 1, h))
+  // Row 1: Merged A1:D1 Title (Bold 14pt centered) -> s="1"
+  const rawAirline = String(segment?.OperatingAirlineName || '').toUpperCase();
+  const titleCarrier =
+    !rawAirline || rawAirline.includes('TABAN') ? 'TABAN AIR' : rawAirline;
+  xmlRows.push(
+    `<row r="1" spans="1:4" s="1" customFormat="1">${makeStringCell(
+      'A1',
+      1,
+      `${titleCarrier} :: Passengers List`
+    )}<c r="B1" s="1"/><c r="C1" s="1"/><c r="D1" s="1"/></row>`
+  );
+
+  // Row 2: Grey Bold header (From | To | Flight No | Flight Date) -> s="2"
+  const row2Headers = ['From', 'To', 'Flight No', 'Flight Date'];
+  const row2Cells = row2Headers
+    .map((h, i) => makeStringCell(`${EXCEL_COL_LETTERS[i]}2`, 2, h))
     .join('');
-  xmlRows.push(
-    `<row r="1" spans="1:18" ht="14.85" customHeight="1">${row1Cells}</row>`
-  );
+  xmlRows.push(`<row r="2" spans="1:4">${row2Cells}</row>`);
 
-  // Row 2: Yellow values (KHI | IKA | 7212 | 27-Oct) -> A2:C2 s="2", D2 s="4" (d-mmm date serial)
-  const c2IsNumeric = /^\d+$/.test(flightDigits);
-  const c2Xml = c2IsNumeric
-    ? makeNumberCell('C2', 2, Number(flightDigits))
-    : makeStringCell('C2', 2, flightDigits);
-
-  const excelSerial = toExcelDateSerial(segment?.DepartureDate);
-  const d2Xml =
-    excelSerial !== null
-      ? makeNumberCell('D2', 4, excelSerial)
-      : makeStringCell('D2', 2, formatExcelFlightDate(segment?.DepartureDate));
-
-  const row2Cells = [
-    makeStringCell('A2', 2, depIata),
-    makeStringCell('B2', 2, arrIata),
-    c2Xml,
-    d2Xml
+  // Row 3: Yellow flight values (IKA | KHI | 7211 | 08-Dec-2026) -> s="3"
+  const row3Cells = [
+    makeStringCell('A3', 3, depIata),
+    makeStringCell('B3', 3, arrIata),
+    makeStringCell('C3', 3, String(flightDigits)),
+    makeStringCell('D3', 3, formatExcelFlightDateFull(segment?.DepartureDate))
   ].join('');
-  xmlRows.push(
-    `<row r="2" spans="1:18" ht="14.85" customHeight="1">${row2Cells}</row>`
-  );
+  xmlRows.push(`<row r="3" spans="1:4">${row3Cells}</row>`);
 
-  // Row 3: Grey passenger table headers (A3:R3) -> s="1"
-  const row3Headers = [
+  // Rows 4 & 5 are intentionally left blank (2 gap rows matching Passenger_List_148)
+
+  // Row 6: Grey Bold passenger table headers (A6:R6) -> s="2"
+  const row6Headers = [
     'R',
     'Action',
     'Age Type (A,C,I)',
@@ -364,16 +367,14 @@ export function downloadExcelManifest(segment, passengers = []) {
     'Agency Ticket No.',
     'Cabin'
   ];
-  const row3Cells = row3Headers
-    .map((h, i) => makeStringCell(`${EXCEL_COL_LETTERS[i]}3`, 1, h))
+  const row6Cells = row6Headers
+    .map((h, i) => makeStringCell(`${EXCEL_COL_LETTERS[i]}6`, 2, h))
     .join('');
-  xmlRows.push(
-    `<row r="3" spans="1:18" ht="14.85" customHeight="1">${row3Cells}</row>`
-  );
+  xmlRows.push(`<row r="6" spans="1:18">${row6Cells}</row>`);
 
-  // Row 4+: Blue passenger rows -> s="5" (and s="6" when blank, both #8DB4E2 blue fill)
+  // Row 7+: Blue passenger rows (A7:R...) -> s="4" (#8DB4E2 blue fill)
   issuedPassengers.forEach((p, idx) => {
-    const rowNum = 4 + idx;
+    const rowNum = 7 + idx;
     const ageType =
       p.PassengerType === 'Infant' ? 'I' : p.PassengerType === 'Child' ? 'C' : 'A';
     const genderCode =
@@ -393,11 +394,12 @@ export function downloadExcelManifest(segment, passengers = []) {
     const dobToken = formatDDMMMYY(p.DOB, '01JAN90');
     const expToken = formatDDMMMYY(p.PassportExpiryDate, '01JAN30');
 
-    // Exact reference format: PAK/AE3743832/PAK/17MAR85/M/05APR28/PANHWAR/MAZHAR HASSAN
+    // Exact reference format: PAK/CP3349954/PAK/04AUG04/M/10APR30/RAZA/MASHAD
     const passportDocsId = `${nat}/${passNo}/${nat}/${dobToken}/${genderCode}/${expToken}/${lastName}/${firstName}`;
 
-    const mobile = p.MobileNumber || '';
-    const email = (p.EmailAddress || p.Email || '').toUpperCase().trim();
+    // Keep Mobile & Email blank matching airport Passenger_List_148 format
+    const mobile = '';
+    const email = '';
     const ssrCode =
       p.SSRCode && !['TKNE', 'INFT', 'CHLD'].includes(p.SSRCode) ? p.SSRCode : '';
     const agencyPnr = (p.PNR || '').toUpperCase().trim();
@@ -405,7 +407,7 @@ export function downloadExcelManifest(segment, passengers = []) {
     const cabin = segment?.FlightClass || 'Economy';
 
     const rowValues = [
-      idx === 0 ? '1' : idx + 1,
+      idx + 1,
       'I',
       ageType,
       genderCode,
@@ -429,25 +431,20 @@ export function downloadExcelManifest(segment, passengers = []) {
       .map((val, colIdx) => {
         const ref = `${EXCEL_COL_LETTERS[colIdx]}${rowNum}`;
         if (colIdx === 0 && typeof val === 'number') {
-          return makeNumberCell(ref, 5, val);
+          return makeNumberCell(ref, 4, val);
         }
-        if (val === '' || val === null || val === undefined) {
-          return `<c r="${ref}" s="6"/>`;
-        }
-        return makeStringCell(ref, 5, val);
+        return makeStringCell(ref, 4, val);
       })
       .join('');
 
-    xmlRows.push(
-      `<row r="${rowNum}" spans="1:18" ht="14.85" customHeight="1">${cellsXml}</row>`
-    );
+    xmlRows.push(`<row r="${rowNum}" spans="1:18">${cellsXml}</row>`);
   });
 
-  const lastRow = Math.max(3 + issuedPassengers.length, 3);
+  const lastRow = Math.max(6 + issuedPassengers.length, 6);
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:R${lastRow}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="13.2"/><cols><col min="1" max="1" width="5.109375" customWidth="1"/><col min="2" max="2" width="7.6640625" customWidth="1"/><col min="3" max="3" width="15.44140625" customWidth="1"/><col min="4" max="4" width="11.5546875" customWidth="1"/><col min="5" max="6" width="18" customWidth="1"/><col min="7" max="7" width="30.6640625" bestFit="1" customWidth="1"/><col min="8" max="8" width="18" customWidth="1"/><col min="9" max="12" width="11.5546875" customWidth="1"/><col min="13" max="14" width="7.6640625" customWidth="1"/><col min="15" max="15" width="10.21875" customWidth="1"/><col min="16" max="16" width="12.88671875" customWidth="1"/><col min="17" max="17" width="18" customWidth="1"/><col min="18" max="18" width="9" customWidth="1"/></cols><sheetData>${xmlRows.join(
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><dimension ref="A1:R${lastRow}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="18" width="20" customWidth="1"/></cols><sheetData>${xmlRows.join(
     ''
-  )}</sheetData><pageMargins left="0.39" right="0.39" top="0.39" bottom="0.39" header="0" footer="0"/><pageSetup fitToHeight="0" orientation="landscape"/></worksheet>`;
+  )}</sheetData><mergeCells count="1"><mergeCell ref="A1:D1"/></mergeCells><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="portrait" fitToWidth="1" fitToHeight="1"/></worksheet>`;
 
   const sharedStringsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${totalStringRefs}" uniqueCount="${
@@ -455,7 +452,7 @@ export function downloadExcelManifest(segment, passengers = []) {
   }">${sharedStrings.map((s) => `<si><t>${escapeXml(s)}</t></si>`).join('')}</sst>`;
 
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Page 1" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 
   const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`;
