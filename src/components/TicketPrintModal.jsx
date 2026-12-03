@@ -703,15 +703,25 @@ export default function TicketPrintModal({ booking, onClose }) {
             {/* 5. ISSUING OFFICE & ASSISTANCE CONTACT BOX (MOVED ABOVE PASSENGER NOTICES) */}
             {(() => {
               const agent = booking.AgentDetails;
-              const contactHeading = (
-                agent?.ContactPerson ||
-                booking.SubCompanyName ||
-                'MAIN CONTROLLER'
-              )
-                .toString()
-                .toUpperCase();
+              const isDirectAdminBooking =
+                !agent &&
+                (!booking.SubCompanyID ||
+                  booking.SubCompanyID === 'DIRECT' ||
+                  String(booking.SubCompanyName || '').trim().toUpperCase() === 'BOOKLY DIRECT DESK');
 
-              const officeLine = agent
+              const contactHeading = isDirectAdminBooking
+                ? 'MAIN OFFICE'
+                : (
+                    agent?.ContactPerson ||
+                    booking.SubCompanyName ||
+                    'MAIN OFFICE'
+                  )
+                    .toString()
+                    .toUpperCase();
+
+              const officeLine = isDirectAdminBooking
+                ? 'MAIN OFFICE'
+                : agent
                 ? [
                     agent.Address ? agent.Address.trim() : '',
                     agent.CompanyName ? agent.CompanyName.trim() : '',
@@ -720,7 +730,7 @@ export default function TicketPrintModal({ booking, onClose }) {
                     .filter(Boolean)
                     .join(' - ')
                     .toUpperCase()
-                : (booking.SubCompanyName || 'OFFICE 102-SKY BRIDGE AVIATION LAHORE').toUpperCase();
+                : (booking.SubCompanyName || 'MAIN OFFICE').toUpperCase();
 
               const phoneVal =
                 agent?.Phone || booking.MobileNumber || '+92 318 9515315';
@@ -865,69 +875,92 @@ export default function TicketPrintModal({ booking, onClose }) {
               style={{
                 border: '1px solid #cbd5e1',
                 borderRadius: '8px',
-                padding: '12px 16px',
+                padding: '9px 14px',
                 backgroundColor: '#fafafa'
               }}
             >
               <div
                 style={{
                   fontWeight: 800,
-                  fontSize: '10.5px',
+                  fontSize: '10px',
                   textTransform: 'uppercase',
                   letterSpacing: '0.8px',
                   color: '#0f172a',
                   borderBottom: '1px solid #e2e8f0',
-                  paddingBottom: '6px',
-                  marginBottom: '8px'
+                  paddingBottom: '4px',
+                  marginBottom: '6px'
                 }}
               >
                 Disclaimer
               </div>
 
-              <div style={{ fontSize: '10.5px', lineHeight: '1.6', color: '#334155' }}>
+              <div style={{ fontSize: '9.5px', lineHeight: '1.45', color: '#334155' }}>
                 <div
                   dir="rtl"
-                  style={{ fontWeight: 700, color: '#0f172a', marginBottom: '8px', textAlign: 'right' }}
+                  style={{ fontWeight: 700, color: '#0f172a', marginBottom: '5px', textAlign: 'right' }}
                 >
                   داشتن ویزا، معتبر و بلیط برگشت برای مسافران ایرانی هنگام ورود به پاکستان الزامی است
                 </div>
                 <div
                   style={{
                     fontWeight: 800,
+                    fontSize: '9.5px',
                     color: '#0f172a',
                     borderBottom: '1px solid #e2e8f0',
-                    paddingBottom: '5px',
-                    marginBottom: '6px'
+                    paddingBottom: '4px',
+                    marginBottom: '5px'
                   }}
                 >
                   Ticket Terms and Conditions
                 </div>
                 <div
                   dir="rtl"
-                  style={{ marginBottom: '8px', textAlign: 'right' }}
+                  style={{ marginBottom: '6px', textAlign: 'right' }}
                 >
                   اگر از ورود و خروج مسافران ایرانی توسط پلیس مهاجرت و گذرنامه جلوگیری شود تمام هزینه های امور از جمله حمل و نقل و گشت و اقامت بر عهده مسافر می باشد، بورد شرکت هواپیمایی تابان هیچ مسئولیتی در این زمینه ندارد
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 18px', color: '#475569' }}>
-                  <div>Passengers must check in at least 3 hours prior to scheduled departure.</div>
-                  <div>The Airline accepts no liability for valuables in checked or unchecked baggage.</div>
-                  <div>Flight schedules and times are not guaranteed. In case of delay, cancellation, or denied boarding, the Airline's liability is limited to refund of the unused portion of the ticket, in accordance with fare rules.</div>
-                  <div>Tickets are non-transferable and non-endorsable.</div>
-                  <div>Excess baggage charges apply. Prohibited or dangerous items must not be carried.</div>
-                  <div>All tickets are non refundable.</div>
-                  <div>Refunds, if permitted, shall be processed at the place of ticket issuance upon presentation of the original ticket and required Airline endorsement.</div>
-                  <div>All known taxes are collected at booking; additional taxes may be payable at departure.</div>
-                  <div>Valid passport and visa must be presented at check-in and boarding.</div>
-                  <div>In cases of Force Majeure (including war, security or operational disruptions, or flight cancellation), Taban Airline may, at its sole discretion, re-accommodate the passenger or issue a travel voucher for unused sectors.</div>
-                  <div>If re-accommodation involves a higher fare, the passenger shall pay the difference; no refund shall apply for lower fare alternatives.</div>
-                  <div>No refund shall be due in cases of no-show or offload.</div>
-                  <div>Passengers must carry a minimum of USD 350 and present it upon request at check-in.</div>
-                  <div>Purchase of this ticket constitutes acceptance of the Airline's Conditions of Carriage and liability limitations.</div>
-                  <div>In case of force majeure, war, flight cancellation, or any changes initiated by Taban Airline or CAA Iran, tickets will be non-refundable.</div>
-                  <div>Each passenger is required to submit four (4) copies of their visa at the boarding counter.</div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '3.5px 14px',
+                    fontSize: '8px',
+                    lineHeight: '1.35',
+                    color: '#475569'
+                  }}
+                >
+                  <div><strong style={{ color: '#0f172a' }}>Check-in Requirements:</strong> Passengers must report and complete check-in formalities at least three (3) hours prior to the scheduled departure time. The Airline reserves the right to deny boarding to passengers who fail to meet the check-in deadline.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Baggage Liability:</strong> The Airline shall not be responsible for cash, jewellery, valuables, important documents, or other valuable items carried in either checked or unchecked baggage, subject to applicable laws and the Airline's Conditions of Carriage.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Flight Schedules:</strong> Flight schedules, departure and arrival times are subject to change and are not guaranteed. In the event of delays or cancellations, the Airline's liability and any passenger entitlement shall be governed by the applicable fare rules and relevant laws.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Ticket Restrictions:</strong> All tickets are non-transferable and non-endorsable and may only be used by the passenger whose name appears on the ticket.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Baggage Allowance:</strong> Excess baggage charges shall apply where baggage exceeds the permitted allowance. Passengers are strictly prohibited from carrying dangerous, hazardous, restricted, or otherwise prohibited items.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Non-Refundable Tickets:</strong> All tickets issued by Taban Airline are non-refundable once issued, except where a refund is expressly required under applicable laws or specifically authorized by the Airline in writing.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Refund Procedures:</strong> Where a refund is permitted or authorized, it shall be processed at the original place of ticket issuance upon presentation of the original ticket and any required Airline authorization or endorsement.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Taxes and Charges:</strong> All applicable taxes and charges known at the time of booking shall be collected during ticket issuance. Any additional taxes, government levies, or charges imposed subsequently may be payable by the passenger at the time of departure.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Travel Documents:</strong> Passengers must possess and present valid passports, visas, and all other travel documents required by the relevant authorities at check-in and boarding. Failure to provide the required documents may result in denied boarding without any refund, subject to applicable laws.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Force Majeure and Operational Disruptions:</strong> In circumstances beyond the Airline's reasonable control, including but not limited to war, security threats, government restrictions, regulatory directives, operational disruptions, or flight cancellations, Taban Airline reserves the right, at its sole discretion and subject to applicable laws, to re-accommodate passengers on an alternative flight or issue a travel voucher for the unused portion of the journey.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Fare Differences:</strong> Where re-accommodation involves an alternative flight or arrangement with a higher applicable fare, the passenger shall be responsible for paying the fare difference. Where a lower-fare alternative is accepted, no refund of the fare difference shall be payable.</div>
+                  <div><strong style={{ color: '#0f172a' }}>No-Show and Offload Policy:</strong> No refund shall be payable in cases of passenger no-show or offloading resulting from the passenger's failure to comply with applicable travel, documentation, security, or boarding requirements, subject to applicable laws.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Minimum Cash Requirement:</strong> Each passenger must carry a minimum amount of USD 350 in cash and present proof of possession at check-in if requested by the Airline or relevant authorities.</div>
+                  <div><strong style={{ color: '#0f172a' }}>Acceptance of Conditions:</strong> Purchase and/or use of this ticket constitutes the passenger's acknowledgement and acceptance of Taban Airline's Conditions of Carriage, applicable fare rules, baggage policies, and liability limitations.</div>
+                  <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: '#0f172a' }}>Visa Copies:</strong> Each passenger is required to submit four (4) copies of their valid visa at the boarding counter for verification and record purposes.</div>
                 </div>
-                <div style={{ marginTop: '8px', fontWeight: 700, color: '#0f172a' }}>
-                  I have read all the terms and conditions above mentioned and accepted them before purchasing the tickets.
+                <div
+                  style={{
+                    marginTop: '6px',
+                    paddingTop: '5px',
+                    borderTop: '1px solid #e2e8f0',
+                    fontSize: '8.2px',
+                    lineHeight: '1.38',
+                    color: '#0f172a'
+                  }}
+                >
+                  <div style={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '2px' }}>
+                    PASSENGER ACKNOWLEDGEMENT
+                  </div>
+                  <div style={{ fontWeight: 600 }}>
+                    I hereby confirm that I have carefully read, understood, and accepted all the above-mentioned Terms &amp; Conditions before purchasing this ticket. I acknowledge that I am responsible for complying with all applicable travel requirements and Airline policies.
+                  </div>
                 </div>
               </div>
             </div>

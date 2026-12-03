@@ -979,7 +979,7 @@ export function PortalProvider({ children }) {
       ? agent.CompanyName
       : isSubAgent
       ? user.SubCompanyName
-      : 'Bookly Direct Desk';
+      : 'MAIN OFFICE';
 
     if (!Passengers.length) throw new Error('Please add at least one passenger.');
 

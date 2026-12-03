@@ -854,7 +854,7 @@ export default function FlightBookings() {
                   }
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none font-medium"
                 >
-                  <option value="DIRECT">Bookly Direct Desk</option>
+                  <option value="DIRECT">MAIN OFFICE</option>
                   {subAgents.map((a) => (
                     <option key={a.SubCompanyID} value={a.SubCompanyID}>
                       {a.CompanyName} ({a.City})
