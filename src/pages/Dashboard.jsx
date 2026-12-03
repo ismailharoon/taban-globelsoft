@@ -623,9 +623,11 @@ export default function Dashboard() {
               <div className="space-y-3">
                 {activeSegments.map((seg) => {
                   const total = Number(seg.TotalSeats) || 160;
+                  const issued = Number(seg.IssuedSeats) || 0;
+                  const booked = Number(seg.ReservedSeats) || 0;
                   const left = Number(seg.SeatsLeft ?? seg.TotalSeats) || 0;
-                  const sold = Math.max(0, total - left);
-                  const pct = Math.min(100, Math.round((sold / total) * 100));
+                  const issuedPct = Math.min(100, Math.round((issued / total) * 100));
+                  const bookedPct = Math.min(100 - issuedPct, Math.round((booked / total) * 100));
                   return (
                     <div
                       key={seg.AirGroupSegmentID}
@@ -650,15 +652,24 @@ export default function Dashboard() {
                           <div className="font-mono font-bold text-sm text-[#1B3664]">
                             {formatCurrencyPKR(seg.AdultPrice)}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            {left} / {total} seats left
+                          <div className="text-xs text-slate-500 mt-0.5 font-medium">
+                            <span className="font-semibold text-slate-800">{total}</span> /{' '}
+                            <span className="font-semibold text-emerald-700">{issued} Issued</span>,{' '}
+                            <span className="font-semibold text-amber-700">{booked} Booked</span>,{' '}
+                            <span className="font-semibold text-slate-600">{left} Left</span>
                           </div>
                         </div>
                       </div>
-                      <div className="mt-3 w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div className="mt-3 w-full h-1.5 rounded-full bg-slate-200 overflow-hidden flex">
                         <div
-                          className="h-full bg-[#1B3664] rounded-full transition-all"
-                          style={{ width: `${pct}%` }}
+                          className="h-full bg-[#1B3664] transition-all"
+                          style={{ width: `${issuedPct}%` }}
+                          title={`${issued} Issued`}
+                        />
+                        <div
+                          className="h-full bg-amber-500 transition-all"
+                          style={{ width: `${bookedPct}%` }}
+                          title={`${booked} Booked`}
                         />
                       </div>
                     </div>

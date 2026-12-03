@@ -299,10 +299,15 @@ function computeEnriched(db) {
       return false;
     });
 
-    const bookedSeats = segBookings.reduce(
-      (sum, b) => sum + (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0),
-      0
-    );
+    const issuedSeats = segBookings
+      .filter((b) => b.ApprovalStatus === 'Ticket Issued')
+      .reduce((sum, b) => sum + (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0), 0);
+
+    const reservedSeats = segBookings
+      .filter((b) => b.ApprovalStatus !== 'Ticket Issued')
+      .reduce((sum, b) => sum + (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0), 0);
+
+    const bookedSeats = issuedSeats + reservedSeats;
 
     const t1Seats = Number(s.Tier1Seats) || 0;
     const t2Seats = Number(s.Tier2Seats) || 0;
@@ -369,6 +374,8 @@ function computeEnriched(db) {
       ...s,
       TotalSeats: totalSeats,
       BookedSeats: bookedSeats,
+      IssuedSeats: issuedSeats,
+      ReservedSeats: reservedSeats,
       SeatsLeft: seatsLeft,
       AvailableSeats: seatsLeft,
       HasTiers: hasTiers,
