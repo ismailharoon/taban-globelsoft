@@ -40,7 +40,8 @@ export default function FlightPOS() {
     user,
     isSubAgent,
     bookings,
-    activeSegments: segments = [],
+    segments: allSegments = [],
+    activeSegments = [],
     subAgents,
     airports,
     createBooking,
@@ -48,6 +49,7 @@ export default function FlightPOS() {
     cancelBooking,
     addToast
   } = usePortal();
+  const segments = isSubAgent ? activeSegments : allSegments;
   const navigate = useNavigate();
 
   const [tripType, setTripType] = useState('One Way'); // 'Round Trip' | 'One Way' | 'Multi City'
@@ -176,7 +178,7 @@ export default function FlightPOS() {
   const getAvailableDatesForRoute = (depIata, arrIata) => {
     const dates = new Set();
     (segments || []).forEach((seg) => {
-      if (!isSegmentOpenForBooking(seg)) return;
+      if (isSubAgent && !isSegmentOpenForBooking(seg)) return;
       const avail = Number(seg.SeatsLeft ?? seg.TotalSeats) || 0;
       if (avail <= 0) return;
       if (
@@ -197,13 +199,13 @@ export default function FlightPOS() {
   const outboundAvailableDates = useMemo(
     () => getAvailableDatesForRoute(fromIata, toIata),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [segments, fromIata, toIata, cabinClass]
+    [segments, isSubAgent, fromIata, toIata, cabinClass]
   );
 
   const returnAvailableDates = useMemo(
     () => getAvailableDatesForRoute(toIata, fromIata),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [segments, fromIata, toIata, cabinClass]
+    [segments, isSubAgent, fromIata, toIata, cabinClass]
   );
 
   // Helper to check which Multi City leg(s) a segment matches
@@ -222,7 +224,7 @@ export default function FlightPOS() {
 
   const matchingSegments = useMemo(() => {
     return (segments || []).filter((seg) => {
-      if (!isSegmentOpenForBooking(seg)) return false;
+      if (isSubAgent && !isSegmentOpenForBooking(seg)) return false;
       if (
         cabinClass !== 'All' &&
         (seg.FlightClass || 'Economy').toLowerCase() !== cabinClass.toLowerCase()
@@ -261,7 +263,7 @@ export default function FlightPOS() {
       if (departDate && !(seg.DepartureDate || '').startsWith(departDate)) return false;
       return true;
     });
-  }, [segments, fromIata, toIata, departDate, returnDate, cabinClass, tripType, multiCityLegs]);
+  }, [segments, isSubAgent, fromIata, toIata, departDate, returnDate, cabinClass, tripType, multiCityLegs]);
 
   const selectedSegments = useMemo(
     () =>
