@@ -50,6 +50,7 @@ const INITIAL_ADMIN_FORM = {
   PassCode: '',
   FullName: '',
   Email: '',
+  Phone: '',
   Designation: 'Ticketing & Operations Admin',
   Role: 'Admin',
   AccountStatus: 'Enable',
@@ -92,6 +93,7 @@ export default function ManageAdmins() {
       PassCode: '',
       FullName: adm.FullName || '',
       Email: adm.Email || '',
+      Phone: adm.Phone || adm.MobileNumber || '',
       Designation: adm.Designation || 'Admin',
       Role: adm.Role || 'Admin',
       AccountStatus: adm.AccountStatus || 'Enable',
@@ -232,7 +234,8 @@ export default function ManageAdmins() {
                         )}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {adm.Designation || 'Admin'} {adm.Email ? `• ${adm.Email}` : ''}
+                        {adm.Designation || 'Admin'} {adm.Email ? `• ${adm.Email}` : ''}{' '}
+                        {adm.Phone ? `• ${adm.Phone}` : ''}
                       </div>
                     </td>
                     <td className="py-3 px-3 font-mono">
@@ -407,6 +410,16 @@ export default function ManageAdmins() {
                     onChange={(e) => setForm({ ...form, Email: e.target.value })}
                     placeholder="admin@company.com"
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-[#1B3664] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Phone / Mobile</label>
+                  <input
+                    type="text"
+                    value={form.Phone}
+                    onChange={(e) => setForm({ ...form, Phone: e.target.value })}
+                    placeholder="0300-1234567"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono focus:border-[#1B3664] focus:outline-none"
                   />
                 </div>
                 {!isEditingMaster && (

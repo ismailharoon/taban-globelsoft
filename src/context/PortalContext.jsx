@@ -714,6 +714,19 @@ export function PortalProvider({ children }) {
     );
   }, [isAdmin, user, enriched.adminUsers]);
 
+  const effectiveUser = React.useMemo(() => {
+    if (!user) return null;
+    if (isAdmin && liveAdminRecord) {
+      return {
+        ...user,
+        FullName: liveAdminRecord.FullName || user.FullName,
+        Email: liveAdminRecord.Email ?? user.Email ?? '',
+        Phone: liveAdminRecord.Phone || liveAdminRecord.MobileNumber || user.Phone || ''
+      };
+    }
+    return user;
+  }, [user, isAdmin, liveAdminRecord]);
+
   const isMasterAdmin = Boolean(
     isAdmin &&
       user &&
@@ -754,6 +767,7 @@ export function PortalProvider({ children }) {
           LoginID: adm.LoginID,
           FullName: adm.FullName || adm.LoginID,
           Email: adm.Email || 'admin@bookly.com',
+          Phone: adm.Phone || adm.MobileNumber || '',
           Designation: adm.Designation || adm.Role || 'Admin',
           Role: adm.Role || 'Admin',
           AccountType: adm.Role === 'Master Admin' ? 'Master Admin' : 'Admin',
@@ -1569,6 +1583,112 @@ export function PortalProvider({ children }) {
     addToast('Passenger Updated Successfully.', 'success');
   };
 
+  const addBookingPassenger = async (bookingId, paxData) => {
+    if (isSubAgent) {
+      throw new Error('Only Admin users can add passengers to an existing PNR.');
+    }
+    const targetBooking = (dbState.bookings || []).find(
+      (booking) => booking.AirGroupBookingID === bookingId
+    );
+    if (!targetBooking) {
+      throw new Error('Booking not found.');
+    }
+    if (
+      targetBooking.ApprovalStatus === 'Cancelled' ||
+      targetBooking.ApprovalStatus === 'Rejected' ||
+      targetBooking.ApprovalStatus === 'Ticket Void'
+    ) {
+      throw new Error('Cannot add passengers to a cancelled, rejected, or voided PNR.');
+    }
+    const firstName = String(paxData?.FirstName || '').trim().toUpperCase();
+    const lastName = String(paxData?.LastName || '').trim().toUpperCase();
+    const passportNo = String(paxData?.PassportNumber || '').trim().toUpperCase();
+    if (!firstName || !lastName) {
+      throw new Error('First Name and Last Name are required.');
+    }
+    if (!passportNo) {
+      throw new Error('Passport Number is required.');
+    }
+
+    const paxType = paxData?.PassengerType || 'Adult';
+    const rawTitle = String(paxData?.Title || (paxType === 'Infant' ? 'INF' : paxType === 'Child' ? 'MSTR' : 'MR')).trim().toUpperCase();
+    const normalizedTitle = paxType === 'Adult' && rawTitle === 'MISS' ? 'MS' : rawTitle;
+
+    const bookingSegmentIds =
+      targetBooking.SegmentIDs?.length > 0
+        ? targetBooking.SegmentIDs
+        : targetBooking.AirGroupSegmentID
+        ? [targetBooking.AirGroupSegmentID]
+        : (dbState.flights || []).find((flight) => flight.AirGroupID === targetBooking.AirGroupID)
+            ?.SegmentIDs || [];
+
+    const bookingSegments = bookingSegmentIds
+      .map((id) => (enriched.segments || []).find((segment) => segment.AirGroupSegmentID === id))
+      .filter(Boolean);
+
+    const departureDate = bookingSegments
+      .map((segment) => segment.DepartureDate)
+      .filter(Boolean)
+      .sort()[0];
+
+    const candidatePax = {
+      PassengerID: `PAX-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
+      PassengerType: paxType,
+      Title: normalizedTitle,
+      FirstName: firstName,
+      LastName: lastName,
+      Gender: paxData?.Gender || 'Male',
+      DOB: paxData?.DOB || (paxType === 'Infant' ? '2025-01-01' : paxType === 'Child' ? '2018-01-01' : '1990-01-01'),
+      Nationality: String(paxData?.Nationality || 'PAK').trim().toUpperCase(),
+      PassportNumber: passportNo,
+      PassportIssueDate: paxData?.PassportIssueDate || '2024-01-01',
+      PassportExpiryDate: paxData?.PassportExpiryDate || '2030-01-01',
+      TicketNumber:
+        String(paxData?.TicketNumber || '').trim() ||
+        (targetBooking.ApprovalStatus === 'Ticket Issued'
+          ? `TKT-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
+          : '')
+    };
+
+    const ageError = getPassengerAgeError(candidatePax, departureDate);
+    if (ageError) throw new Error(ageError);
+
+    if (paxType !== 'Infant') {
+      for (const seg of bookingSegments) {
+        const left = Number(seg.SeatsLeft) || 0;
+        if (left < 1) {
+          throw new Error(
+            `No seats left on ${seg.FlightNumber} (${seg.DepartureIata} -> ${seg.ArrivalIata}). Cannot add passenger.`
+          );
+        }
+      }
+    }
+
+    updateLocalDb((draft) => {
+      const booking = draft.bookings.find((b) => b.AirGroupBookingID === bookingId);
+      if (booking) {
+        const oldCounts = {
+          adt:
+            Number(booking.AdultCount) ||
+            (booking.Passengers || []).filter((p) => p.PassengerType === 'Adult').length,
+          cnn:
+            Number(booking.ChildCount) ||
+            (booking.Passengers || []).filter((p) => p.PassengerType === 'Child').length,
+          inf:
+            Number(booking.InfantCount) ||
+            (booking.Passengers || []).filter((p) => p.PassengerType === 'Infant').length
+        };
+        booking.Passengers = [...(booking.Passengers || []), candidatePax];
+        booking.AdultCount = booking.Passengers.filter((p) => p.PassengerType === 'Adult').length;
+        booking.ChildCount = booking.Passengers.filter((p) => p.PassengerType === 'Child').length;
+        booking.InfantCount = booking.Passengers.filter((p) => p.PassengerType === 'Infant').length;
+        recalculateBookingFareAndWallet(draft, booking, oldCounts);
+      }
+      return draft;
+    });
+    addToast(`Passenger ${firstName} ${lastName} added and booking total updated.`, 'success');
+  };
+
   const deletePassenger = async (bookingId, passengerId) => {
     const targetBooking = (dbState.bookings || []).find((b) => b.AirGroupBookingID === bookingId);
     if (targetBooking && (targetBooking.Passengers || []).length <= 1) {
@@ -1955,6 +2075,7 @@ export function PortalProvider({ children }) {
       PassCode: hashedPass,
       FullName: payload.FullName.trim(),
       Email: payload.Email || '',
+      Phone: payload.Phone || '',
       Designation: payload.Designation || 'Operations Admin',
       Role: payload.Role === 'Master Admin' ? 'Master Admin' : 'Admin',
       AccountStatus: payload.AccountStatus || 'Enable',
@@ -2185,7 +2306,7 @@ export function PortalProvider({ children }) {
   return (
     <PortalContext.Provider
       value={{
-        user,
+        user: effectiveUser,
         isAdmin,
         isMasterAdmin,
         isSubAgent,
@@ -2222,6 +2343,7 @@ export function PortalProvider({ children }) {
         cancelBooking,
         deleteBooking,
         updatePassenger,
+        addBookingPassenger,
         deletePassenger,
         createFlight,
         updateFlight,

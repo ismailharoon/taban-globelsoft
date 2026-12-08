@@ -76,8 +76,8 @@ export default function FlightPOS() {
   const [selectedSegmentIds, setSelectedSegmentIds] = useState([]);
 
   const [passengers, setPassengers] = useState([]);
-  const [email, setEmail] = useState('');
-  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState(() => (!isSubAgent ? user?.Email || '' : ''));
+  const [mobile, setMobile] = useState(() => (!isSubAgent ? user?.Phone || user?.MobileNumber || '' : ''));
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [printBooking, setPrintBooking] = useState(null);
@@ -102,6 +102,10 @@ export default function FlightPOS() {
       setSelectedAgentId(user.SubCompanyID);
     } else if (!isSubAgent) {
       setSelectedAgentId('DIRECT');
+      if (user?.Email) setEmail((prev) => prev || user.Email);
+      if (user?.Phone || user?.MobileNumber) {
+        setMobile((prev) => prev || user.Phone || user.MobileNumber);
+      }
     }
   }, [isSubAgent, user]);
 
@@ -328,6 +332,11 @@ export default function FlightPOS() {
     if (selectedAgent) {
       if (!email) setEmail(selectedAgent.Email || '');
       if (!mobile) setMobile(selectedAgent.MobileNumber || '');
+    } else if (!isSubAgent) {
+      if (!email && user?.Email) setEmail(user.Email);
+      if (!mobile && (user?.Phone || user?.MobileNumber)) {
+        setMobile(user.Phone || user.MobileNumber);
+      }
     }
   };
 

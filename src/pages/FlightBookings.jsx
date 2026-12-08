@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Plane,
   User,
+  UserPlus,
   Search,
   Filter,
   AlertTriangle,
@@ -48,6 +49,7 @@ export default function FlightBookings() {
     updateBooking,
     deleteBooking,
     updatePassenger,
+    addBookingPassenger,
     deletePassenger,
     addToast
   } = usePortal();
@@ -63,6 +65,7 @@ export default function FlightBookings() {
   const [voidTarget, setVoidTarget] = useState(null);
   const [voidRemarks, setVoidRemarks] = useState('');
   const [editingPax, setEditingPax] = useState(null); // { bookingId, passenger }
+  const [addingPax, setAddingPax] = useState(null); // { bookingId, pnr, departureDate, isIssued, passenger }
   const [confirmState, setConfirmState] = useState(null);
 
   const askConfirm = ({ title, message, confirmLabel, variant = 'navy', action }) => {
@@ -661,9 +664,47 @@ export default function FlightBookings() {
                                     Passenger Information ({(booking.Passengers || []).length})
                                   </h5>
                                   {canManageBookings && (
-                                    <span className="text-[11px] text-slate-500">
-                                      Click Edit Pax to update passenger details
-                                    </span>
+                                    <div className="flex items-center gap-3">
+                                      <span className="text-[11px] text-slate-500 hidden sm:inline">
+                                        Click Edit Pax to update passenger details
+                                      </span>
+                                      {!isSubAgent &&
+                                        booking.ApprovalStatus !== 'Cancelled' &&
+                                        booking.ApprovalStatus !== 'Rejected' &&
+                                        booking.ApprovalStatus !== 'Ticket Void' && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setAddingPax({
+                                                bookingId: booking.AirGroupBookingID,
+                                                pnr: booking.PNR,
+                                                isIssued: booking.ApprovalStatus === 'Ticket Issued',
+                                                departureDate: booking.Segments
+                                                  ?.map((segment) => segment.DepartureDate)
+                                                  .filter(Boolean)
+                                                  .sort()[0],
+                                                passenger: {
+                                                  PassengerType: 'Adult',
+                                                  Title: 'MR',
+                                                  FirstName: '',
+                                                  LastName: '',
+                                                  Gender: 'Male',
+                                                  DOB: '1990-01-01',
+                                                  Nationality: 'PAK',
+                                                  PassportNumber: '',
+                                                  PassportIssueDate: '2024-01-01',
+                                                  PassportExpiryDate: '2030-01-01',
+                                                  TicketNumber: ''
+                                                }
+                                              })
+                                            }
+                                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-medium transition cursor-pointer"
+                                          >
+                                            <UserPlus className="w-3.5 h-3.5" />
+                                            <span>Add Pax</span>
+                                          </button>
+                                        )}
+                                    </div>
                                   )}
                                 </div>
                                 <div className="overflow-x-auto">
@@ -1179,6 +1220,303 @@ export default function FlightBookings() {
                   className="px-5 py-2 rounded-lg bg-[#1B3664] hover:bg-[#0F172A] text-white font-medium transition cursor-pointer"
                 >
                   Update Passenger
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4B. ADD PASSENGER TO EXISTING PNR MODAL (ADMIN ONLY) */}
+      {addingPax && !isSubAgent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full shadow-2xl overflow-hidden">
+            <div className="bg-[#1B3664] text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-display font-semibold text-sm flex items-center gap-2">
+                <UserPlus className="w-4 h-4" />
+                <span>Add Passenger to PNR {addingPax.pnr}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAddingPax(null)}
+                className="text-white/75 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ageError = getPassengerAgeError(
+                  addingPax.passenger,
+                  addingPax.departureDate
+                );
+                if (ageError) {
+                  addToast(ageError, 'error');
+                  return;
+                }
+                try {
+                  await addBookingPassenger(addingPax.bookingId, addingPax.passenger);
+                  setAddingPax(null);
+                } catch (err) {
+                  addToast(err.message || 'Unable to add passenger.', 'error');
+                }
+              }}
+              className="p-5 space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Passenger Type</label>
+                  <select
+                    value={addingPax.passenger.PassengerType || 'Adult'}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      const defaultTitle =
+                        nextType === 'Infant' ? 'INF' : nextType === 'Child' ? 'MSTR' : 'MR';
+                      const defaultDob =
+                        nextType === 'Infant'
+                          ? '2025-01-01'
+                          : nextType === 'Child'
+                          ? '2018-01-01'
+                          : '1990-01-01';
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          PassengerType: nextType,
+                          Title: defaultTitle,
+                          Gender: 'Male',
+                          DOB: defaultDob
+                        }
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="Adult">Adult (12+ yrs)</option>
+                    <option value="Child">Child (2-11 yrs)</option>
+                    <option value="Infant">Infant (Under 2 yrs)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Title</label>
+                  <select
+                    value={addingPax.passenger.Title || 'MR'}
+                    onChange={(e) => {
+                      const nextTitle = e.target.value;
+                      const nextGender =
+                        nextTitle === 'MR' || nextTitle === 'MSTR'
+                          ? 'Male'
+                          : nextTitle === 'MRS' || nextTitle === 'MS' || nextTitle === 'MISS'
+                          ? 'Female'
+                          : addingPax.passenger.Gender;
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          Title: nextTitle,
+                          Gender: nextGender
+                        }
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                  >
+                    {addingPax.passenger.PassengerType === 'Adult' ? (
+                      <>
+                        <option value="MR">MR</option>
+                        <option value="MRS">MRS</option>
+                        <option value="MS">MS</option>
+                      </>
+                    ) : addingPax.passenger.PassengerType === 'Child' ? (
+                      <>
+                        <option value="MSTR">MSTR</option>
+                        <option value="MISS">MISS</option>
+                      </>
+                    ) : (
+                      <option value="INF">INF</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">First Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addingPax.passenger.FirstName || ''}
+                    onChange={(e) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          FirstName: e.target.value.toUpperCase()
+                        }
+                      })
+                    }
+                    placeholder="FIRST NAME"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Last Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addingPax.passenger.LastName || ''}
+                    onChange={(e) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          LastName: e.target.value.toUpperCase()
+                        }
+                      })
+                    }
+                    placeholder="LAST NAME"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Gender</label>
+                  <select
+                    value={addingPax.passenger.Gender || 'Male'}
+                    onChange={(e) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: { ...addingPax.passenger, Gender: e.target.value }
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Date of Birth (DD/MM/YYYY)
+                  </label>
+                  <DateInputDDMMYYYY
+                    value={addingPax.passenger.DOB || ''}
+                    onChange={(iso) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: { ...addingPax.passenger, DOB: iso }
+                      })
+                    }
+                    className={`w-full px-3 py-2 rounded-lg border font-mono ${
+                      addingPax.passenger.DOB &&
+                      getPassengerAgeError(addingPax.passenger, addingPax.departureDate)
+                        ? 'border-red-500 bg-red-50 text-red-900'
+                        : 'border-slate-300'
+                    }`}
+                  />
+                  {addingPax.passenger.DOB &&
+                    getPassengerAgeError(addingPax.passenger, addingPax.departureDate) && (
+                      <p className="text-[10px] text-red-600 font-medium mt-1">
+                        {getPassengerAgeError(addingPax.passenger, addingPax.departureDate)}
+                      </p>
+                    )}
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Nationality</label>
+                  <input
+                    type="text"
+                    value={addingPax.passenger.Nationality || 'PAK'}
+                    onChange={(e) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          Nationality: e.target.value.toUpperCase()
+                        }
+                      })
+                    }
+                    placeholder="PAK"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Passport Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addingPax.passenger.PassportNumber || ''}
+                    onChange={(e) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: {
+                          ...addingPax.passenger,
+                          PassportNumber: e.target.value.toUpperCase()
+                        }
+                      })
+                    }
+                    placeholder="AB1234567"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Passport Issue Date (DD/MM/YYYY)
+                  </label>
+                  <DateInputDDMMYYYY
+                    value={addingPax.passenger.PassportIssueDate || ''}
+                    onChange={(iso) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: { ...addingPax.passenger, PassportIssueDate: iso }
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Passport Expiry Date (DD/MM/YYYY)
+                  </label>
+                  <DateInputDDMMYYYY
+                    value={addingPax.passenger.PassportExpiryDate || ''}
+                    onChange={(iso) =>
+                      setAddingPax({
+                        ...addingPax,
+                        passenger: { ...addingPax.passenger, PassportExpiryDate: iso }
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                {addingPax.isIssued && (
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Ticket Number (optional - auto-generated if left blank)
+                    </label>
+                    <input
+                      type="text"
+                      value={addingPax.passenger.TicketNumber || ''}
+                      onChange={(e) =>
+                        setAddingPax({
+                          ...addingPax,
+                          passenger: { ...addingPax.passenger, TicketNumber: e.target.value }
+                        })
+                      }
+                      placeholder="Auto-generated on save"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono font-semibold text-[#1B3664]"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setAddingPax(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium transition cursor-pointer"
+                >
+                  Add Passenger to PNR
                 </button>
               </div>
             </form>
