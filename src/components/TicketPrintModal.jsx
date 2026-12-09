@@ -123,12 +123,52 @@ export default function TicketPrintModal({ booking, onClose }) {
 
   const renderTicketCanvas = async () => {
     if (!printRef.current) throw new Error('Ticket preview is not ready.');
-    return html2canvas(printRef.current, {
-      scale: 2.5,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      logging: false
-    });
+
+    // Clone into an off-screen, unclipped full-height container so the modal's
+    // overflow-y-auto scroll container never cuts off the bottom half of the ticket.
+    const wrapper = document.createElement('div');
+    wrapper.style.position = 'fixed';
+    wrapper.style.left = '-10000px';
+    wrapper.style.top = '0';
+    wrapper.style.width = '790px';
+    wrapper.style.height = 'auto';
+    wrapper.style.maxHeight = 'none';
+    wrapper.style.overflow = 'visible';
+    wrapper.style.backgroundColor = '#ffffff';
+    wrapper.style.zIndex = '-1';
+
+    const clone = printRef.current.cloneNode(true);
+    clone.style.width = '790px';
+    clone.style.height = 'auto';
+    clone.style.maxHeight = 'none';
+    clone.style.overflow = 'visible';
+    clone.style.margin = '0';
+
+    wrapper.appendChild(clone);
+    document.body.appendChild(wrapper);
+
+    try {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+      const fullWidth = Math.ceil(clone.scrollWidth || 790);
+      const fullHeight = Math.ceil(clone.scrollHeight || clone.offsetHeight);
+
+      return await html2canvas(clone, {
+        scale: 2.5,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        width: fullWidth,
+        height: fullHeight,
+        windowWidth: fullWidth,
+        windowHeight: fullHeight,
+        scrollX: 0,
+        scrollY: 0,
+        logging: false
+      });
+    } finally {
+      document.body.removeChild(wrapper);
+    }
   };
 
   const handleDownloadPdf = async () => {
