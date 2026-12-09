@@ -143,6 +143,9 @@ export default function TicketPrintModal({ booking, onClose }) {
     clone.style.maxHeight = 'none';
     clone.style.overflow = 'visible';
     clone.style.margin = '0';
+    clone.style.border = 'none';
+    clone.style.borderRadius = '0';
+    clone.style.padding = '16px 20px';
 
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
@@ -171,12 +174,63 @@ export default function TicketPrintModal({ booking, onClose }) {
     }
   };
 
+  // Slice a tall canvas into full-width A4 page canvases, snapping breaks to clean whitespace rows
+  const sliceCanvasToPages = (canvas, maxPageHeightPx) => {
+    if (canvas.height <= maxPageHeightPx) {
+      return [canvas];
+    }
+
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const pages = [];
+    let y = 0;
+
+    const isRowNearlyWhite = (rowY) => {
+      const rowData = ctx.getImageData(0, rowY, canvas.width, 1).data;
+      let nonWhite = 0;
+      // Sample every 4th pixel for speed
+      for (let i = 0; i < rowData.length; i += 16) {
+        if (rowData[i] < 245 || rowData[i + 1] < 245 || rowData[i + 2] < 245) {
+          nonWhite++;
+          if (nonWhite > 6) return false;
+        }
+      }
+      return true;
+    };
+
+    while (y < canvas.height) {
+      let sliceH = Math.min(maxPageHeightPx, canvas.height - y);
+      if (y + sliceH < canvas.height) {
+        // Search upwards up to 240px for a clean white gap so we never cut through text
+        const searchWindow = Math.min(240, Math.floor(sliceH * 0.25));
+        let bestBreak = sliceH;
+        for (let offset = 0; offset < searchWindow; offset++) {
+          const testY = y + sliceH - offset;
+          if (isRowNearlyWhite(testY)) {
+            bestBreak = sliceH - offset;
+            break;
+          }
+        }
+        sliceH = bestBreak;
+      }
+
+      const pageCanvas = document.createElement('canvas');
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = sliceH;
+      const pCtx = pageCanvas.getContext('2d');
+      pCtx.fillStyle = '#ffffff';
+      pCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      pCtx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      pages.push(pageCanvas);
+      y += sliceH;
+    }
+    return pages;
+  };
+
   const handleDownloadPdf = async () => {
     if (busyAction) return;
     setBusyAction('pdf');
     try {
       const canvas = await renderTicketCanvas();
-      const imgData = canvas.toDataURL('image/png');
 
       // Generate random owner password so PDF opens/prints freely without prompt
       // while locking modification, copying, and Word editing permissions.
@@ -196,20 +250,20 @@ export default function TicketPrintModal({ booking, onClose }) {
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
       const margin = 8;
-      const maxW = pageW - margin * 2;
+      const renderW = pageW - margin * 2;
       const maxH = pageH - margin * 2;
 
-      const imgRatio = canvas.width / canvas.height;
-      let renderW = maxW;
-      let renderH = renderW / imgRatio;
-      if (renderH > maxH) {
-        renderH = maxH;
-        renderW = renderH * imgRatio;
-      }
-      const x = (pageW - renderW) / 2;
-      const y = margin;
+      // Always keep full A4 width (never shrink horizontally); split cleanly across pages if tall
+      const maxPageHeightPx = Math.floor((maxH / renderW) * canvas.width);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
 
-      pdf.addImage(imgData, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
+      pageCanvases.forEach((pCanvas, idx) => {
+        if (idx > 0) pdf.addPage();
+        const sliceRenderH = (pCanvas.height / pCanvas.width) * renderW;
+        const imgData = pCanvas.toDataURL('image/png');
+        pdf.addImage(imgData, 'PNG', margin, margin, renderW, sliceRenderH, undefined, 'FAST');
+      });
+
       const safePnr = String(booking.PNR || 'TICKET').replace(/[^A-Za-z0-9_-]/g, '');
       pdf.save(`ETicket_${safePnr}.pdf`);
     } catch (err) {
@@ -224,7 +278,15 @@ export default function TicketPrintModal({ booking, onClose }) {
     setBusyAction('print');
     try {
       const canvas = await renderTicketCanvas();
-      const imgData = canvas.toDataURL('image/png');
+      const maxPageHeightPx = Math.floor((281 / 194) * canvas.width);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
+      const pagesHtml = pageCanvases
+        .map(
+          (pCanvas, idx) =>
+            `<div class="ticket-page"><img src="${pCanvas.toDataURL('image/png')}" alt="Electronic Ticket ${booking.PNR} Page ${idx + 1}" /></div>`
+        )
+        .join('');
+
       const win = window.open('', '_blank', 'width=920,height=980');
       if (!win) {
         window.print();
@@ -243,22 +305,30 @@ export default function TicketPrintModal({ booking, onClose }) {
               background: #FFFFFF;
               margin: 0;
               padding: 0;
-              display: flex;
-              justify-content: center;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
+            }
+            .ticket-page {
+              width: 100%;
+              page-break-after: always;
+              break-after: page;
+              display: flex;
+              justify-content: center;
+            }
+            .ticket-page:last-child {
+              page-break-after: auto;
+              break-after: auto;
             }
             img {
               width: 100%;
               max-width: 198mm;
-              max-height: 285mm;
-              object-fit: contain;
+              height: auto;
               display: block;
             }
           </style>
         </head>
         <body>
-          <img src="${imgData}" alt="Electronic Ticket ${booking.PNR}" />
+          ${pagesHtml}
           <script>
             window.onload = function() {
               setTimeout(function() {
