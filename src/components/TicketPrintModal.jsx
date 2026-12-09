@@ -1,5 +1,7 @@
-import React, { useRef } from 'react';
-import { Printer, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Download, Printer, X } from 'lucide-react';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 
 function extractTime(dtStr) {
   if (!dtStr) return '-';
@@ -108,6 +110,7 @@ function buildCode39Bars(rawText) {
 
 export default function TicketPrintModal({ booking, onClose }) {
   const printRef = useRef(null);
+  const [busyAction, setBusyAction] = useState(null);
 
   if (!booking) return null;
 
@@ -118,49 +121,121 @@ export default function TicketPrintModal({ booking, onClose }) {
 
   const barcodeData = buildCode39Bars(booking.PNR);
 
-  const handlePrint = () => {
-    const content = printRef.current ? printRef.current.innerHTML : '';
-    const win = window.open('', '_blank', 'width=920,height=980');
-    if (!win) {
-      window.print();
-      return;
+  const renderTicketCanvas = async () => {
+    if (!printRef.current) throw new Error('Ticket preview is not ready.');
+    return html2canvas(printRef.current, {
+      scale: 2.5,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false
+    });
+  };
+
+  const handleDownloadPdf = async () => {
+    if (busyAction) return;
+    setBusyAction('pdf');
+    try {
+      const canvas = await renderTicketCanvas();
+      const imgData = canvas.toDataURL('image/png');
+
+      // Generate random owner password so PDF opens/prints freely without prompt
+      // while locking modification, copying, and Word editing permissions.
+      const randomOwnerPwd = `BKLY-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+        encryption: {
+          userPassword: '',
+          ownerPassword: randomOwnerPwd,
+          userPermissions: ['print']
+        }
+      });
+
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+
+      const imgRatio = canvas.width / canvas.height;
+      let renderW = maxW;
+      let renderH = renderW / imgRatio;
+      if (renderH > maxH) {
+        renderH = maxH;
+        renderW = renderH * imgRatio;
+      }
+      const x = (pageW - renderW) / 2;
+      const y = margin;
+
+      pdf.addImage(imgData, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
+      const safePnr = String(booking.PNR || 'TICKET').replace(/[^A-Za-z0-9_-]/g, '');
+      pdf.save(`ETicket_${safePnr}.pdf`);
+    } catch (err) {
+      console.error('PDF generation failed:', err);
+    } finally {
+      setBusyAction(null);
     }
-    win.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>Electronic Ticket Receipt - ${booking.PNR}</title>
-        <style>
-          * { box-sizing: border-box; }
-          body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
-            background: #FFFFFF;
-            color: #0f172a;
-            margin: 0;
-            padding: 14px;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          @media print {
-            body { padding: 0; }
-            .no-print { display: none !important; }
-          }
-        </style>
-      </head>
-      <body>
-        ${content}
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }, 300);
-          };
-        </script>
-      </body>
-      </html>
-    `);
-    win.document.close();
+  };
+
+  const handlePrint = async () => {
+    if (busyAction) return;
+    setBusyAction('print');
+    try {
+      const canvas = await renderTicketCanvas();
+      const imgData = canvas.toDataURL('image/png');
+      const win = window.open('', '_blank', 'width=920,height=980');
+      if (!win) {
+        window.print();
+        return;
+      }
+      win.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Electronic Ticket Receipt - ${booking.PNR}</title>
+          <style>
+            @page { size: A4 portrait; margin: 6mm; }
+            * { box-sizing: border-box; }
+            body {
+              background: #FFFFFF;
+              margin: 0;
+              padding: 0;
+              display: flex;
+              justify-content: center;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            img {
+              width: 100%;
+              max-width: 198mm;
+              max-height: 285mm;
+              object-fit: contain;
+              display: block;
+            }
+          </style>
+        </head>
+        <body>
+          <img src="${imgData}" alt="Electronic Ticket ${booking.PNR}" />
+          <script>
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
+              }, 250);
+            };
+          </script>
+        </body>
+        </html>
+      `);
+      win.document.close();
+    } catch (err) {
+      console.error('Ticket print failed:', err);
+      window.print();
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const segments = booking.Segments || [];
@@ -183,11 +258,20 @@ export default function TicketPrintModal({ booking, onClose }) {
           </div>
           <div className="flex items-center gap-2">
             <button
+              onClick={handleDownloadPdf}
+              disabled={Boolean(busyAction)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {busyAction === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
+            </button>
+            <button
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 font-semibold text-xs transition cursor-pointer shadow-xs"
+              disabled={Boolean(busyAction)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
             >
               <Printer className="w-3.5 h-3.5" />
-              Print / Save PDF
+              {busyAction === 'print' ? 'Preparing...' : 'Print'}
             </button>
             <button
               onClick={onClose}
