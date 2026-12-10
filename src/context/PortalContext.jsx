@@ -543,11 +543,21 @@ function computeEnriched(db) {
   };
 }
 
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+const IDLE_WARNING_MS = 28 * 60 * 1000; // Warn 2 minutes before auto-logout
+const LAST_ACTIVITY_KEY = 'ota_portal_last_activity';
+
 export function PortalProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('ota_portal_user');
       if (!saved) return null;
+      const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      if (lastAct > 0 && Date.now() - lastAct >= IDLE_TIMEOUT_MS) {
+        localStorage.removeItem('ota_portal_user');
+        localStorage.removeItem(LAST_ACTIVITY_KEY);
+        return null;
+      }
       const parsed = JSON.parse(saved);
       if (
         parsed?.LoginID?.toLowerCase() === 'atta' ||
@@ -555,7 +565,11 @@ export function PortalProvider({ children }) {
         parsed?.LoginID?.toLowerCase() === 'attaullah'
       ) {
         localStorage.removeItem('ota_portal_user');
+        localStorage.removeItem(LAST_ACTIVITY_KEY);
         return null;
+      }
+      if (!lastAct) {
+        localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
       }
       return parsed;
     } catch {
@@ -861,6 +875,7 @@ export function PortalProvider({ children }) {
 
     setUser(userObj);
     localStorage.setItem('ota_portal_user', JSON.stringify(userObj));
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     addToast(`Welcome, ${userObj.FullName || userObj.LoginID}`, 'success');
     return { status: 'authenticated', user: userObj };
   };
@@ -929,16 +944,108 @@ export function PortalProvider({ children }) {
 
     setUser(pendingUser);
     localStorage.setItem('ota_portal_user', JSON.stringify(pendingUser));
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     addToast(`Google Authenticator Verified. Welcome, ${pendingUser.FullName}`, 'success');
     return { status: 'authenticated' };
   };
 
-  const logout = () => {
-    setUser(null);
+  const logout = useCallback(
+    (reasonMessage = 'Signed out successfully.') => {
+      setUser(null);
+      setShowTimeoutModal(false);
+      localStorage.removeItem('ota_portal_user');
+      localStorage.removeItem(LAST_ACTIVITY_KEY);
+      addToast(reasonMessage, 'info');
+    },
+    [addToast]
+  );
+
+  const extendSession = useCallback(() => {
+    try {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+    } catch {}
     setShowTimeoutModal(false);
-    localStorage.removeItem('ota_portal_user');
-    addToast('Signed out successfully.', 'info');
-  };
+  }, []);
+
+  // 30-minute inactivity auto-logout (checks continuously + immediately on tab return / focus)
+  const showTimeoutModalRef = useRef(false);
+  useEffect(() => {
+    showTimeoutModalRef.current = showTimeoutModal;
+  }, [showTimeoutModal]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let lastWriteMs = 0;
+    const ensureTimestamp = () => {
+      const existing = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      if (!existing) {
+        const now = Date.now();
+        localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        return now;
+      }
+      return existing;
+    };
+
+    const checkIdle = () => {
+      const savedUser = localStorage.getItem('ota_portal_user');
+      if (!savedUser) {
+        setUser(null);
+        setShowTimeoutModal(false);
+        return;
+      }
+      const lastAct = ensureTimestamp();
+      const elapsed = Date.now() - lastAct;
+      if (elapsed >= IDLE_TIMEOUT_MS) {
+        logout('Session expired after 30 minutes of inactivity. Please sign in again.');
+      } else if (elapsed >= IDLE_WARNING_MS) {
+        setShowTimeoutModal(true);
+      } else if (showTimeoutModalRef.current) {
+        setShowTimeoutModal(false);
+      }
+    };
+
+    const recordActivity = () => {
+      if (showTimeoutModalRef.current) return;
+      const now = Date.now();
+      if (now - lastWriteMs < 5000) return;
+      lastWriteMs = now;
+      try {
+        localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+      } catch {}
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkIdle();
+      }
+    };
+
+    const handleStorage = (e) => {
+      if (e.key === 'ota_portal_user' && !e.newValue) {
+        setUser(null);
+        setShowTimeoutModal(false);
+      } else if (e.key === LAST_ACTIVITY_KEY) {
+        checkIdle();
+      }
+    };
+
+    checkIdle();
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', checkIdle);
+    window.addEventListener('storage', handleStorage);
+    const timer = setInterval(checkIdle, 10000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, recordActivity));
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', checkIdle);
+      window.removeEventListener('storage', handleStorage);
+      clearInterval(timer);
+    };
+  }, [user, logout]);
 
   const resetDemoData = async () => {
     const fresh = JSON.parse(JSON.stringify(initialSeedData));
@@ -2317,6 +2424,7 @@ export function PortalProvider({ children }) {
         setLanguage,
         showTimeoutModal,
         setShowTimeoutModal,
+        extendSession,
         toasts,
         addToast,
         stats: visibleStats,

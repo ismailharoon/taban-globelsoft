@@ -71,6 +71,7 @@ export default function Layout({ children }) {
     addToast,
     showTimeoutModal,
     setShowTimeoutModal,
+    extendSession,
     resetDemoData,
     changeOwnPassword
   } = usePortal();
@@ -619,18 +620,18 @@ export default function Layout({ children }) {
             </div>
             <div className="p-5 text-center">
               <p className="text-xs text-slate-600">
-                Your session has been idle. Would you like to continue working or sign out?
+                Your session has been idle and will automatically sign out in 2 minutes. Would you like to continue working?
               </p>
               <div className="flex items-center justify-center gap-2.5 mt-5">
                 <button
-                  onClick={logout}
-                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 transition"
+                  onClick={() => logout()}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 transition cursor-pointer"
                 >
                   Logout
                 </button>
                 <button
-                  onClick={() => setShowTimeoutModal(false)}
-                  className="px-5 py-2 rounded-lg bg-[#1B3664] text-white text-xs font-medium hover:bg-[#0F172A] transition"
+                  onClick={extendSession}
+                  className="px-5 py-2 rounded-lg bg-[#1B3664] text-white text-xs font-medium hover:bg-[#0F172A] transition cursor-pointer"
                 >
                   Continue
                 </button>
