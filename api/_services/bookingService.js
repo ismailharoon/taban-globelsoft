@@ -613,9 +613,31 @@ export async function addPassengerAtomic(db, actor, bookingId, paxData) {
 
   const oldSeated = (Number(booking.AdultCount) || 0) + (Number(booking.ChildCount) || 0);
   const newSeated = adt + cnn;
-  let nextTotal = Number(booking.TotalPrice) || 0;
-  if (oldSeated > 0 && newSeated !== oldSeated && nextTotal > 0) {
-    nextTotal = Math.round((nextTotal / oldSeated) * newSeated);
+  const oldTotal = Number(booking.TotalPrice) || 0;
+  let nextTotal = oldTotal;
+  if (oldSeated > 0 && newSeated !== oldSeated && oldTotal > 0) {
+    nextTotal = Math.round((oldTotal / oldSeated) * newSeated);
+  }
+
+  let updatedAgent = null;
+  if (
+    booking.ApprovalStatus === 'Ticket Issued' &&
+    booking.SubCompanyID &&
+    booking.SubCompanyID !== 'DIRECT' &&
+    nextTotal > oldTotal
+  ) {
+    const diff = nextTotal - oldTotal;
+    const agRes = await db.collection('sub_agents').findOneAndUpdate(
+      { SubCompanyID: booking.SubCompanyID, CreditLimitBalance: { $gte: diff } },
+      { $inc: { CreditLimitBalance: -diff }, $set: { _updatedAtMs: nowMs } },
+      { returnDocument: 'after' }
+    );
+    const agDoc = agRes?.value !== undefined ? agRes.value : agRes;
+    if (!agDoc) {
+      throw httpError(400, `Insufficient Sub-Agent wallet balance to add passenger (need PKR ${diff.toLocaleString('en-US')}).`);
+    }
+    const { PassCode: _p, TwoFactorSecret: _s, ...safeAg } = agDoc;
+    updatedAgent = safeAg;
   }
 
   const patch = {
@@ -637,7 +659,7 @@ export async function addPassengerAtomic(db, actor, bookingId, paxData) {
     after: { PassengerID: newPax.PassengerID, PassportNumber: passportNo, TicketNumber: ticketNo }
   });
 
-  return { ...booking, ...patch };
+  return { booking: { ...booking, ...patch }, updatedAgent };
 }
 
 export async function updatePassengerAtomic(db, actor, bookingId, passengerId, paxData) {
@@ -717,6 +739,7 @@ export async function deletePassengerAtomic(db, actor, bookingId, passengerId) {
   await db.collection('bookings').updateOne({ _id: booking._id }, { $set: patch });
 
   // Refund wallet delta if already Issued for a Sub-Agent
+  let updatedAgent = null;
   if (
     booking.ApprovalStatus === 'Ticket Issued' &&
     booking.SubCompanyID &&
@@ -724,10 +747,16 @@ export async function deletePassengerAtomic(db, actor, bookingId, passengerId) {
     oldTotal > nextTotal
   ) {
     const diff = oldTotal - nextTotal;
-    await db.collection('sub_agents').updateOne(
+    const agRes = await db.collection('sub_agents').findOneAndUpdate(
       { SubCompanyID: booking.SubCompanyID },
-      { $inc: { CreditLimitBalance: diff }, $set: { _updatedAtMs: nowMs } }
+      { $inc: { CreditLimitBalance: diff }, $set: { _updatedAtMs: nowMs } },
+      { returnDocument: 'after' }
     );
+    const agDoc = agRes?.value !== undefined ? agRes.value : agRes;
+    if (agDoc) {
+      const { PassCode: _p, TwoFactorSecret: _s, ...safeAg } = agDoc;
+      updatedAgent = safeAg;
+    }
   }
 
   await logAudit(db, {
@@ -739,7 +768,7 @@ export async function deletePassengerAtomic(db, actor, bookingId, passengerId) {
     before: removed
   });
 
-  return { ...booking, ...patch };
+  return { booking: { ...booking, ...patch }, updatedAgent };
 }
 
 export async function updateBookingDetailsAtomic(db, actor, bookingId, patch) {

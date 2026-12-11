@@ -97,8 +97,8 @@ export default async function handler(req, res) {
       if (action === 'add-passenger') {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
-        const booking = await addPassengerAtomic(db, actor, body.bookingId, body.passenger);
-        return sendJson(res, 200, { ok: true, booking });
+        const result = await addPassengerAtomic(db, actor, body.bookingId, body.passenger);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (action === 'update-passenger') {
@@ -117,8 +117,8 @@ export default async function handler(req, res) {
       if (action === 'delete-passenger') {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
-        const booking = await deletePassengerAtomic(db, actor, body.bookingId, body.passengerId);
-        return sendJson(res, 200, { ok: true, booking });
+        const result = await deletePassengerAtomic(db, actor, body.bookingId, body.passengerId);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (action === 'update-booking') {

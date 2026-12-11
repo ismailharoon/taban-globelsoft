@@ -1,5 +1,11 @@
 import { getDatabase, setApiHeaders, parseJsonBody, sendJson } from './_lib/mongo.js';
-import { setAuthCookie, clearAuthCookie, requireAuth } from './_lib/jwtService.js';
+import {
+  setAuthCookie,
+  clearAuthCookie,
+  requireAuth,
+  extractToken,
+  verifyJwt
+} from './_lib/jwtService.js';
 import { logAudit } from './_lib/auditService.js';
 import {
   loginWithCredentials,
@@ -54,9 +60,9 @@ export default async function handler(req, res) {
       }
 
       if (action === 'logout') {
-        const claims = requireAuth(req, res);
+        const claims = verifyJwt(extractToken(req));
         clearAuthCookie(res);
-        if (claims) {
+        if (claims && claims.purpose !== '2fa_pending') {
           await logAudit(db, {
             actor: claims,
             action: 'AUTH_LOGOUT',
