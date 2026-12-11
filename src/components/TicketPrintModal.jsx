@@ -156,9 +156,23 @@ export default function TicketPrintModal({ booking, onClose }) {
       );
       const fullWidth = Math.ceil(clone.scrollWidth || 790);
       const fullHeight = Math.ceil(clone.scrollHeight || clone.offsetHeight);
+      const scale = 2.5;
 
-      return await html2canvas(clone, {
-        scale: 2.5,
+      // Measure exact Y bounds of every table row (<tr>) and atomic block so a page break
+      // NEVER slices through the middle of a passenger row or disclaimer clause.
+      const cloneRect = clone.getBoundingClientRect();
+      const protectedRanges = [];
+      clone.querySelectorAll('tr, [data-pdf-block]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const top = Math.max(0, Math.floor((r.top - cloneRect.top) * scale));
+        const bottom = Math.ceil((r.bottom - cloneRect.top) * scale);
+        if (bottom > top) {
+          protectedRanges.push({ top, bottom });
+        }
+      });
+
+      const canvas = await html2canvas(clone, {
+        scale,
         useCORS: true,
         backgroundColor: '#ffffff',
         width: fullWidth,
@@ -169,50 +183,45 @@ export default function TicketPrintModal({ booking, onClose }) {
         scrollY: 0,
         logging: false
       });
+
+      return { canvas, protectedRanges };
     } finally {
       document.body.removeChild(wrapper);
     }
   };
 
-  // Slice a tall canvas into full-width A4 page canvases, snapping breaks to clean whitespace rows
-  const sliceCanvasToPages = (canvas, maxPageHeightPx) => {
+  // Slice a tall canvas into full-width A4 page canvases, snapping cleanly before any <tr> or block
+  const sliceCanvasToPages = (canvas, maxPageHeightPx, protectedRanges = []) => {
     if (canvas.height <= maxPageHeightPx) {
       return [canvas];
     }
 
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const pages = [];
     let y = 0;
 
-    const isRowNearlyWhite = (rowY) => {
-      const rowData = ctx.getImageData(0, rowY, canvas.width, 1).data;
-      let nonWhite = 0;
-      // Sample every 4th pixel for speed
-      for (let i = 0; i < rowData.length; i += 16) {
-        if (rowData[i] < 245 || rowData[i + 1] < 245 || rowData[i + 2] < 245) {
-          nonWhite++;
-          if (nonWhite > 6) return false;
-        }
-      }
-      return true;
-    };
-
     while (y < canvas.height) {
-      let sliceH = Math.min(maxPageHeightPx, canvas.height - y);
-      if (y + sliceH < canvas.height) {
-        // Search upwards up to 240px for a clean white gap so we never cut through text
-        const searchWindow = Math.min(240, Math.floor(sliceH * 0.25));
-        let bestBreak = sliceH;
-        for (let offset = 0; offset < searchWindow; offset++) {
-          const testY = y + sliceH - offset;
-          if (isRowNearlyWhite(testY)) {
-            bestBreak = sliceH - offset;
-            break;
+      let targetEnd = Math.min(y + maxPageHeightPx, canvas.height);
+
+      if (targetEnd < canvas.height) {
+        // Find any protected row/block that straddles targetEnd and snap cleanly before its top
+        let adjusted = true;
+        let guard = 0;
+        while (adjusted && guard < 10) {
+          adjusted = false;
+          guard++;
+          for (const range of protectedRanges) {
+            if (range.top < targetEnd && range.bottom > targetEnd) {
+              // Only snap if the element isn't taller than an entire page
+              if (range.top > y + 80) {
+                targetEnd = Math.max(y + 80, range.top - 2);
+                adjusted = true;
+              }
+            }
           }
         }
-        sliceH = bestBreak;
       }
 
+      const sliceH = Math.max(1, targetEnd - y);
       const pageCanvas = document.createElement('canvas');
       pageCanvas.width = canvas.width;
       pageCanvas.height = sliceH;
@@ -230,7 +239,7 @@ export default function TicketPrintModal({ booking, onClose }) {
     if (busyAction) return;
     setBusyAction('pdf');
     try {
-      const canvas = await renderTicketCanvas();
+      const { canvas, protectedRanges } = await renderTicketCanvas();
 
       // Generate random owner password so PDF opens/prints freely without prompt
       // while locking modification, copying, and Word editing permissions.
@@ -255,7 +264,7 @@ export default function TicketPrintModal({ booking, onClose }) {
 
       // Always keep full A4 width (never shrink horizontally); split cleanly across pages if tall
       const maxPageHeightPx = Math.floor((maxH / renderW) * canvas.width);
-      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
 
       pageCanvases.forEach((pCanvas, idx) => {
         if (idx > 0) pdf.addPage();
@@ -277,9 +286,9 @@ export default function TicketPrintModal({ booking, onClose }) {
     if (busyAction) return;
     setBusyAction('print');
     try {
-      const canvas = await renderTicketCanvas();
+      const { canvas, protectedRanges } = await renderTicketCanvas();
       const maxPageHeightPx = Math.floor((281 / 194) * canvas.width);
-      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
       const pagesHtml = pageCanvases
         .map(
           (pCanvas, idx) =>
@@ -896,6 +905,7 @@ export default function TicketPrintModal({ booking, onClose }) {
 
             {/* 5. CONDITIONS OF CARRIAGE & IMPORTANT PASSENGER NOTICES (AT THE BOTTOM) */}
             <div
+              data-pdf-block="true"
               style={{
                 border: '1px solid #cbd5e1',
                 borderRadius: '8px',
