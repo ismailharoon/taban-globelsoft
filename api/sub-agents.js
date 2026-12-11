@@ -5,7 +5,9 @@ import {
   listCreditTransactions,
   createSubAgentAtomic,
   updateSubAgentAtomic,
-  topUpSubAgentAtomic
+  topUpSubAgentAtomic,
+  deleteSubAgentAtomic,
+  manageSubAgentUserAtomic
 } from './_services/agentService.js';
 
 export default async function handler(req, res) {
@@ -49,6 +51,22 @@ export default async function handler(req, res) {
       if (action === 'topup') {
         const result = await topUpSubAgentAtomic(db, actor, body.subCompanyId, body);
         return sendJson(res, 200, { ok: true, ...result });
+      }
+      if (action === 'delete') {
+        const result = await deleteSubAgentAtomic(db, actor, body.subCompanyId);
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      if (action === 'create-user' || action === 'update-user' || action === 'delete-user') {
+        const op = action.replace('-user', '');
+        const subAgent = await manageSubAgentUserAtomic(
+          db,
+          actor,
+          body.subCompanyId,
+          op,
+          body.user || {},
+          body.userId || ''
+        );
+        return sendJson(res, 200, { ok: true, subAgent });
       }
 
       return sendJson(res, 400, { ok: false, error: `Unknown sub-agent action: ${action}` });

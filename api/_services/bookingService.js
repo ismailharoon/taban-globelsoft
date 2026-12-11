@@ -671,3 +671,41 @@ export async function deletePassengerAtomic(db, actor, bookingId, passengerId) {
 
   return { ...booking, ...patch };
 }
+
+export async function updateBookingDetailsAtomic(db, actor, bookingId, patch) {
+  const booking = await db.collection('bookings').findOne({ AirGroupBookingID: bookingId });
+  if (!booking) throw httpError(404, 'Booking not found.');
+
+  const allowed = {};
+  for (const key of ['PNR', 'PNR_AIRLINE', 'EmailAddress', 'MobileNumber', 'Remarks', 'BookingTimeLimit', 'TotalPrice']) {
+    if (patch && patch[key] !== undefined) allowed[key] = patch[key];
+  }
+  allowed._updatedAtMs = Date.now();
+
+  await db.collection('bookings').updateOne({ _id: booking._id }, { $set: allowed });
+  await logAudit(db, {
+    actor,
+    action: 'BOOKING_UPDATE',
+    resourceType: 'booking',
+    resourceId: bookingId,
+    summary: `Updated booking details on PNR ${booking.PNR}`,
+    after: allowed
+  });
+  return { ...booking, ...allowed };
+}
+
+export async function deleteBookingAtomic(db, actor, bookingId) {
+  const booking = await db.collection('bookings').findOne({ AirGroupBookingID: bookingId });
+  if (!booking) throw httpError(404, 'Booking not found.');
+
+  await db.collection('bookings').deleteOne({ _id: booking._id });
+  await logAudit(db, {
+    actor,
+    action: 'BOOKING_DELETE',
+    resourceType: 'booking',
+    resourceId: bookingId,
+    summary: `Deleted PNR ${booking.PNR} (${booking.ApprovalStatus})`,
+    before: { PNR: booking.PNR, ApprovalStatus: booking.ApprovalStatus, TotalPrice: booking.TotalPrice }
+  });
+  return { deletedId: bookingId };
+}

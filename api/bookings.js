@@ -7,7 +7,9 @@ import {
   updateBookingStatusAtomic,
   addPassengerAtomic,
   updatePassengerAtomic,
-  deletePassengerAtomic
+  deletePassengerAtomic,
+  updateBookingDetailsAtomic,
+  deleteBookingAtomic
 } from './_services/bookingService.js';
 
 export default async function handler(req, res) {
@@ -117,6 +119,20 @@ export default async function handler(req, res) {
         if (!actor) return;
         const booking = await deletePassengerAtomic(db, actor, body.bookingId, body.passengerId);
         return sendJson(res, 200, { ok: true, booking });
+      }
+
+      if (action === 'update-booking') {
+        const actor = requireAdmin(req, res, 'bookingActions');
+        if (!actor) return;
+        const booking = await updateBookingDetailsAtomic(db, actor, body.bookingId, body.patch || {});
+        return sendJson(res, 200, { ok: true, booking });
+      }
+
+      if (action === 'delete-booking') {
+        const actor = requireAdmin(req, res, 'bookingActions');
+        if (!actor) return;
+        const result = await deleteBookingAtomic(db, actor, body.bookingId);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       return sendJson(res, 400, { ok: false, error: `Unknown booking action: ${action}` });

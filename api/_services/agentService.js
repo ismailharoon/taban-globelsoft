@@ -194,3 +194,65 @@ export async function topUpSubAgentAtomic(db, actor, subCompanyId, { amount, typ
 
   return { agent: sanitizeAgent(updatedAgent), transaction: txn };
 }
+
+export async function deleteSubAgentAtomic(db, actor, subCompanyId) {
+  const existing = await db.collection('sub_agents').findOne({ SubCompanyID: subCompanyId });
+  if (!existing) throw httpError(404, 'Sub-Agent not found.');
+  await db.collection('sub_agents').deleteOne({ _id: existing._id });
+  await logAudit(db, {
+    actor,
+    action: 'SUB_AGENT_DELETE',
+    resourceType: 'sub_agent',
+    resourceId: subCompanyId,
+    summary: `Deleted Sub-Agent ${existing.CompanyName}`,
+    before: sanitizeAgent(existing)
+  });
+  return { deletedId: subCompanyId };
+}
+
+export async function manageSubAgentUserAtomic(db, actor, subCompanyId, op, userData = {}, userId = '') {
+  const existing = await db.collection('sub_agents').findOne({ SubCompanyID: subCompanyId });
+  if (!existing) throw httpError(404, 'Sub-Agent not found.');
+  const users = Array.isArray(existing.Users) ? [...existing.Users] : [];
+  const nowMs = Date.now();
+
+  if (op === 'create') {
+    if (!userData.LoginID || !userData.PassCode) {
+      throw httpError(400, 'LoginID and PassCode are required.');
+    }
+    const newUser = {
+      UserID: `USR-${nowMs}-${Math.floor(10 + Math.random() * 89)}`,
+      LoginID: String(userData.LoginID).trim(),
+      PassCode: hashPasswordServer(userData.PassCode),
+      FullName: String(userData.FullName || userData.LoginID).trim(),
+      Email: String(userData.Email || '').trim(),
+      Designation: userData.Designation || 'Agency Staff',
+      AccountType: 'Sub Agent',
+      AccountStatus: userData.AccountStatus || 'Enable'
+    };
+    users.push(newUser);
+  } else if (op === 'update') {
+    const idx = users.findIndex((u) => u.UserID === userId);
+    if (idx === -1) throw httpError(404, 'Sub-Agent user not found.');
+    const nextPatch = { ...userData };
+    if (nextPatch.PassCode && String(nextPatch.PassCode).trim()) {
+      nextPatch.PassCode = hashPasswordServer(String(nextPatch.PassCode).trim());
+    } else {
+      delete nextPatch.PassCode;
+    }
+    users[idx] = { ...users[idx], ...nextPatch, UserID: userId };
+  } else if (op === 'delete') {
+    const nextUsers = users.filter((u) => u.UserID !== userId);
+    await db.collection('sub_agents').updateOne(
+      { _id: existing._id },
+      { $set: { Users: nextUsers, _updatedAtMs: nowMs } }
+    );
+    return sanitizeAgent({ ...existing, Users: nextUsers });
+  }
+
+  await db.collection('sub_agents').updateOne(
+    { _id: existing._id },
+    { $set: { Users: users, _updatedAtMs: nowMs } }
+  );
+  return sanitizeAgent({ ...existing, Users: users });
+}
