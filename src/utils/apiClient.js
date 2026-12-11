@@ -1,32 +1,6 @@
-const TOKEN_KEY = 'ota_portal_token';
-
-export function getAuthToken() {
-  try {
-    return localStorage.getItem(TOKEN_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-export function setAuthToken(token) {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {}
-}
-
-export function clearAuthToken() {
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-  } catch {}
-}
-
+// HttpOnly-cookie-first API client (no JWT stored in localStorage to prevent XSS theft)
 export async function apiCall(url, { method = 'GET', body = null } = {}) {
   const headers = {};
-  const token = getAuthToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   const init = {
     method,
     headers,

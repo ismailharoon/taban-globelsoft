@@ -1,5 +1,5 @@
 import { getDatabase, setApiHeaders, parseJsonBody, sendJson } from './_lib/mongo.js';
-import { requireAuth, requireAdmin } from './_lib/jwtService.js';
+import { requireLiveAuth, requireLiveAdmin } from './_lib/jwtService.js';
 import {
   listSegmentsWithInventory,
   createSegmentAtomic,
@@ -15,14 +15,14 @@ export default async function handler(req, res) {
     const db = await getDatabase();
 
     if (req.method === 'GET') {
-      const actor = requireAuth(req, res);
+      const actor = await requireLiveAuth(db, req, res);
       if (!actor) return;
       const segments = await listSegmentsWithInventory(db);
       return sendJson(res, 200, { ok: true, count: segments.length, segments });
     }
 
     if (req.method === 'POST') {
-      const actor = requireAdmin(req, res, 'segments');
+      const actor = await requireLiveAdmin(db, req, res, 'segments');
       if (!actor) return;
       const body = parseJsonBody(req);
       const action = String(body.action || 'create').toLowerCase();

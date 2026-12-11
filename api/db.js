@@ -1,6 +1,6 @@
 import { initialSeedData } from '../src/data/seedData.js';
 import { getDatabase, ensureAdminBootstrap, setApiHeaders, sendJson } from './_lib/mongo.js';
-import { requireAuth } from './_lib/jwtService.js';
+import { requireLiveAuth } from './_lib/jwtService.js';
 import { runServerPnrExpiry } from './_services/bookingService.js';
 
 function stripSecrets(item) {
@@ -51,12 +51,12 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    // Strictly require valid JWT session cookie or Bearer token
-    const actor = requireAuth(req, res);
-    if (!actor) return;
-
     const db = await getDatabase();
     await ensureNormalizedCollections(db);
+
+    // Strictly require valid JWT + live active account status
+    const actor = await requireLiveAuth(db, req, res);
+    if (!actor) return;
 
     if (req.method === 'GET') {
       await runServerPnrExpiry(db);

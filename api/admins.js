@@ -1,5 +1,5 @@
 import { getDatabase, setApiHeaders, parseJsonBody, sendJson } from './_lib/mongo.js';
-import { requireAuth, requireMasterAdmin } from './_lib/jwtService.js';
+import { requireLiveAuth, requireLiveMasterAdmin } from './_lib/jwtService.js';
 import {
   listAdmins,
   createAdminAtomic,
@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     const db = await getDatabase();
 
     if (req.method === 'GET') {
-      const actor = requireMasterAdmin(req, res);
+      const actor = await requireLiveMasterAdmin(db, req, res);
       if (!actor) return;
       const admins = await listAdmins(db);
       return sendJson(res, 200, { ok: true, count: admins.length, admins });
@@ -29,14 +29,14 @@ export default async function handler(req, res) {
 
       // Any authenticated user can change their own password
       if (action === 'change-own-password') {
-        const actor = requireAuth(req, res);
+        const actor = await requireLiveAuth(db, req, res);
         if (!actor) return;
         const result = await changeOwnPasswordAtomic(db, actor, body);
         return sendJson(res, 200, { ok: true, ...result });
       }
 
       // All other Admin governance actions require Master Admin
-      const actor = requireMasterAdmin(req, res);
+      const actor = await requireLiveMasterAdmin(db, req, res);
       if (!actor) return;
 
       if (action === 'create') {

@@ -276,6 +276,30 @@ export async function createBookingAtomic(db, actor, payload) {
 
   await db.collection('bookings').insertOne(newBooking);
 
+  // Optimistic Concurrency Control: re-verify total seated count immediately after insert
+  // If 2 simultaneous bookings exceeded segment capacity, roll back this insert cleanly.
+  if (seatedNeeded > 0) {
+    const postActive = await db
+      .collection('bookings')
+      .find({
+        $or: [{ SegmentIDs: { $in: SegmentIDs } }, { AirGroupSegmentID: { $in: SegmentIDs } }],
+        ApprovalStatus: { $nin: ['Cancelled', 'Rejected', 'Ticket Void'] }
+      })
+      .project({ SegmentIDs: 1, AirGroupSegmentID: 1, ApprovalStatus: 1, AdultCount: 1, ChildCount: 1 })
+      .toArray();
+    for (const seg of selectedSegments) {
+      const postBooked = calculateSegmentBookedSeats(seg.AirGroupSegmentID, postActive);
+      const totalSeats = getSegmentTotalSeats(seg);
+      if (postBooked > totalSeats) {
+        await db.collection('bookings').deleteOne({ _id: bookingId });
+        throw httpError(
+          409,
+          `Seats on ${seg.FlightNumber} (${seg.DepartureIata} -> ${seg.ArrivalIata}) were just taken by another booking. Please search again.`
+        );
+      }
+    }
+  }
+
   await logAudit(db, {
     actor,
     action: 'BOOKING_CREATE',
@@ -289,110 +313,139 @@ export async function createBookingAtomic(db, actor, payload) {
 }
 
 export async function issueTicketAtomic(db, actor, bookingId) {
-  const booking = await db.collection('bookings').findOne({ AirGroupBookingID: bookingId });
-  if (!booking) throw httpError(404, 'Booking not found.');
+  const existing = await db.collection('bookings').findOne({ AirGroupBookingID: bookingId });
+  if (!existing) throw httpError(404, 'Booking not found.');
 
   const isSubAgent = actor.SubCompanyID && actor.SubCompanyID !== 'ADMIN';
-  if (isSubAgent && booking.SubCompanyID !== actor.SubCompanyID) {
+  if (isSubAgent && existing.SubCompanyID !== actor.SubCompanyID) {
     throw httpError(403, 'Forbidden. You can only issue your own agency bookings.');
   }
-  if (booking.ApprovalStatus === 'Ticket Issued') {
-    throw httpError(400, 'Ticket is already issued.');
+  if (existing.ApprovalStatus === 'Ticket Issued') {
+    throw httpError(409, 'Ticket is already issued.');
   }
-  if (['Cancelled', 'Rejected', 'Ticket Void'].includes(booking.ApprovalStatus)) {
+  if (['Cancelled', 'Rejected', 'Ticket Void'].includes(existing.ApprovalStatus)) {
     throw httpError(400, 'Cannot issue a cancelled, rejected, or voided booking.');
   }
 
   const nowMs = Date.now();
-  const isAgentBooking = Boolean(booking.SubCompanyID && booking.SubCompanyID !== 'DIRECT');
-
-  if (isAgentBooking) {
-    if (booking.PnrExpiresAt) {
-      const expMs = new Date(booking.PnrExpiresAt).getTime();
-      if (!isNaN(expMs) && nowMs >= expMs) {
-        await runServerPnrExpiry(db);
-        throw httpError(400, 'PNR has expired and cannot be issued.');
-      }
+  const isAgentBooking = Boolean(existing.SubCompanyID && existing.SubCompanyID !== 'DIRECT');
+  if (isAgentBooking && existing.PnrExpiresAt) {
+    const expMs = new Date(existing.PnrExpiresAt).getTime();
+    if (!isNaN(expMs) && nowMs >= expMs) {
+      await runServerPnrExpiry(db);
+      throw httpError(400, 'PNR has expired and cannot be issued.');
     }
-    const fare = Number(booking.TotalPrice) || 0;
-    // Atomic conditional wallet deduction: only succeeds if CreditLimitBalance >= fare
-    const agUpdate = await db.collection('sub_agents').findOneAndUpdate(
-      { SubCompanyID: booking.SubCompanyID, CreditLimitBalance: { $gte: fare } },
-      { $inc: { CreditLimitBalance: -fare }, $set: { _updatedAtMs: nowMs } },
-      { returnDocument: 'after' }
-    );
-    const updatedAgent = agUpdate?.value !== undefined ? agUpdate.value : agUpdate;
-    if (!updatedAgent) {
-      const agCheck = await db.collection('sub_agents').findOne({ SubCompanyID: booking.SubCompanyID });
-      const curBal = Number(agCheck?.CreditLimitBalance) || 0;
-      throw httpError(
-        400,
-        `Insufficient credit balance. Required PKR ${fare.toLocaleString('en-US')}, available PKR ${curBal.toLocaleString('en-US')}.`
-      );
-    }
-
-    const txnSeq = await nextSequence(db, 'txn_seq', 100001);
-    const newBal = Number(updatedAgent.CreditLimitBalance) || 0;
-    await db.collection('credit_transactions').insertOne({
-      _id: `TXN-${txnSeq}`,
-      TransactionID: `TXN-${txnSeq}`,
-      SubCompanyID: booking.SubCompanyID,
-      SubCompanyName: updatedAgent.CompanyName || booking.SubCompanyName,
-      Type: 'DEBIT',
-      Amount: fare,
-      PreviousBalance: newBal + fare,
-      CurrentBalance: newBal,
-      ReferencePNR: booking.PNR,
-      Description: `SALE - PNR ${booking.PNR} (${booking.FlightTitle})`,
-      CreatedBy: actor.LoginID,
-      Date: formatNowServer(),
-      createdAtMs: nowMs
-    });
   }
 
-  // Assign collision-free sequential 13-digit Ticket Numbers
-  const updatedPassengers = [];
-  for (const p of booking.Passengers || []) {
-    const tkt = p.TicketNumber
-      ? p.TicketNumber
-      : String(await nextSequence(db, 'ticket_seq', 7400000100001));
-    updatedPassengers.push({ ...p, TicketNumber: tkt });
-  }
-
-  const approvalDt = formatNowServer();
-  const updated = {
-    ...booking,
-    ApprovalStatus: 'Ticket Issued',
-    ApprovalLoginID: actor.LoginID,
-    ApprovalDateTime: approvalDt,
-    Passengers: updatedPassengers,
-    _updatedAtMs: nowMs
-  };
-
-  await db.collection('bookings').updateOne(
-    { _id: booking._id },
-    {
-      $set: {
-        ApprovalStatus: 'Ticket Issued',
-        ApprovalLoginID: actor.LoginID,
-        ApprovalDateTime: approvalDt,
-        Passengers: updatedPassengers,
-        _updatedAtMs: nowMs
-      }
-    }
+  // ATOMIC STATE-TRANSITION LOCK: only 1 concurrent request can win Pending/Approved -> Issuing
+  // Prevents double-click / race-condition double wallet deduction!
+  const prevStatus = existing.ApprovalStatus;
+  const lockRes = await db.collection('bookings').findOneAndUpdate(
+    { _id: existing._id, ApprovalStatus: { $in: ['Pending', 'Approved'] } },
+    { $set: { ApprovalStatus: 'Issuing', _updatedAtMs: nowMs } },
+    { returnDocument: 'before' }
   );
+  const booking = lockRes?.value !== undefined ? lockRes.value : lockRes;
+  if (!booking) {
+    throw httpError(409, 'Ticket is already issued or currently being processed.');
+  }
 
-  await logAudit(db, {
-    actor,
-    action: 'BOOKING_ISSUE',
-    resourceType: 'booking',
-    resourceId: bookingId,
-    summary: `Issued PNR ${booking.PNR} (${updatedPassengers.length} pax, PKR ${booking.TotalPrice})`,
-    before: { ApprovalStatus: booking.ApprovalStatus },
-    after: { ApprovalStatus: 'Ticket Issued', paxCount: updatedPassengers.length }
-  });
+  let updatedAgent = null;
+  let transaction = null;
 
-  return updated;
+  try {
+    if (isAgentBooking) {
+      const fare = Number(booking.TotalPrice) || 0;
+      const agUpdate = await db.collection('sub_agents').findOneAndUpdate(
+        { SubCompanyID: booking.SubCompanyID, CreditLimitBalance: { $gte: fare } },
+        { $inc: { CreditLimitBalance: -fare }, $set: { _updatedAtMs: nowMs } },
+        { returnDocument: 'after' }
+      );
+      updatedAgent = agUpdate?.value !== undefined ? agUpdate.value : agUpdate;
+      if (!updatedAgent) {
+        const agCheck = await db.collection('sub_agents').findOne({ SubCompanyID: booking.SubCompanyID });
+        const curBal = Number(agCheck?.CreditLimitBalance) || 0;
+        throw httpError(
+          400,
+          `Insufficient credit balance. Required PKR ${fare.toLocaleString('en-US')}, available PKR ${curBal.toLocaleString('en-US')}.`
+        );
+      }
+
+      const txnSeq = await nextSequence(db, 'txn_seq', 100001);
+      const newBal = Number(updatedAgent.CreditLimitBalance) || 0;
+      transaction = {
+        _id: `TXN-${txnSeq}`,
+        TransactionID: `TXN-${txnSeq}`,
+        SubCompanyID: booking.SubCompanyID,
+        SubCompanyName: updatedAgent.CompanyName || booking.SubCompanyName,
+        Type: 'DEBIT',
+        Amount: fare,
+        PreviousBalance: newBal + fare,
+        CurrentBalance: newBal,
+        ReferencePNR: booking.PNR,
+        Description: `SALE - PNR ${booking.PNR} (${booking.FlightTitle})`,
+        CreatedBy: actor.LoginID,
+        Date: formatNowServer(),
+        createdAtMs: nowMs
+      };
+      await db.collection('credit_transactions').insertOne(transaction);
+    }
+
+    const updatedPassengers = [];
+    for (const p of booking.Passengers || []) {
+      const tkt = p.TicketNumber
+        ? p.TicketNumber
+        : String(await nextSequence(db, 'ticket_seq', 7400000100001));
+      updatedPassengers.push({ ...p, TicketNumber: tkt });
+    }
+
+    const approvalDt = formatNowServer();
+    const updated = {
+      ...booking,
+      ApprovalStatus: 'Ticket Issued',
+      ApprovalLoginID: actor.LoginID,
+      ApprovalDateTime: approvalDt,
+      Passengers: updatedPassengers,
+      _updatedAtMs: nowMs
+    };
+
+    await db.collection('bookings').updateOne(
+      { _id: booking._id },
+      {
+        $set: {
+          ApprovalStatus: 'Ticket Issued',
+          ApprovalLoginID: actor.LoginID,
+          ApprovalDateTime: approvalDt,
+          Passengers: updatedPassengers,
+          _updatedAtMs: nowMs
+        }
+      }
+    );
+
+    await logAudit(db, {
+      actor,
+      action: 'BOOKING_ISSUE',
+      resourceType: 'booking',
+      resourceId: bookingId,
+      summary: `Issued PNR ${booking.PNR} (${updatedPassengers.length} pax, PKR ${booking.TotalPrice})`,
+      before: { ApprovalStatus: prevStatus },
+      after: { ApprovalStatus: 'Ticket Issued', paxCount: updatedPassengers.length }
+    });
+
+    if (updatedAgent) {
+      const { PassCode: _p, TwoFactorSecret: _s, ...safeAgent } = updatedAgent;
+      updatedAgent = safeAgent;
+    }
+
+    return { booking: updated, updatedAgent, transaction };
+  } catch (err) {
+    // Release Issuing lock back to previous status if wallet/validation failed
+    await db.collection('bookings').updateOne(
+      { _id: booking._id, ApprovalStatus: 'Issuing' },
+      { $set: { ApprovalStatus: prevStatus, _updatedAtMs: Date.now() } }
+    );
+    throw err;
+  }
 }
 
 export async function updateBookingStatusAtomic(db, actor, bookingId, nextStatus, reason = '') {
@@ -419,54 +472,71 @@ export async function updateBookingStatusAtomic(db, actor, bookingId, nextStatus
     setPatch.VoidLoginID = actor.LoginID;
     setPatch.VoidDateTime = formatNowServer();
     setPatch.VoidReason = reason || `${nextStatus} by ${actor.LoginID}`;
-
-    // Refund wallet if voiding an already Issued Sub-Agent booking
-    if (
-      nextStatus === 'Ticket Void' &&
-      booking.ApprovalStatus === 'Ticket Issued' &&
-      booking.SubCompanyID &&
-      booking.SubCompanyID !== 'DIRECT'
-    ) {
-      const fare = Number(booking.TotalPrice) || 0;
-      const agUpdate = await db.collection('sub_agents').findOneAndUpdate(
-        { SubCompanyID: booking.SubCompanyID },
-        { $inc: { CreditLimitBalance: fare }, $set: { _updatedAtMs: nowMs } },
-        { returnDocument: 'after' }
-      );
-      const updatedAgent = agUpdate?.value !== undefined ? agUpdate.value : agUpdate;
-      const newBal = Number(updatedAgent?.CreditLimitBalance) || 0;
-      const txnSeq = await nextSequence(db, 'txn_seq', 100001);
-      await db.collection('credit_transactions').insertOne({
-        _id: `TXN-${txnSeq}`,
-        TransactionID: `TXN-${txnSeq}`,
-        SubCompanyID: booking.SubCompanyID,
-        SubCompanyName: updatedAgent?.CompanyName || booking.SubCompanyName,
-        Type: 'CREDIT',
-        Amount: fare,
-        PreviousBalance: newBal - fare,
-        CurrentBalance: newBal,
-        ReferencePNR: booking.PNR,
-        Description: `REFUND (VOID) - PNR ${booking.PNR}`,
-        CreatedBy: actor.LoginID,
-        Date: formatNowServer(),
-        createdAtMs: nowMs
-      });
-    }
   }
 
-  await db.collection('bookings').updateOne({ _id: booking._id }, { $set: setPatch });
+  // Atomic state-transition guard: prevents concurrent double-Void double-refund!
+  const transitionRes = await db.collection('bookings').findOneAndUpdate(
+    { _id: booking._id, ApprovalStatus: { $ne: nextStatus } },
+    { $set: setPatch },
+    { returnDocument: 'before' }
+  );
+  const wonBefore = transitionRes?.value !== undefined ? transitionRes.value : transitionRes;
+  if (!wonBefore) {
+    throw httpError(409, `Booking is already in "${nextStatus}" status.`);
+  }
+
+  let updatedAgent = null;
+  let transaction = null;
+
+  // Refund wallet ONLY for the single winning Void transition from Ticket Issued
+  if (
+    nextStatus === 'Ticket Void' &&
+    wonBefore.ApprovalStatus === 'Ticket Issued' &&
+    wonBefore.SubCompanyID &&
+    wonBefore.SubCompanyID !== 'DIRECT'
+  ) {
+    const fare = Number(wonBefore.TotalPrice) || 0;
+    const agUpdate = await db.collection('sub_agents').findOneAndUpdate(
+      { SubCompanyID: wonBefore.SubCompanyID },
+      { $inc: { CreditLimitBalance: fare }, $set: { _updatedAtMs: nowMs } },
+      { returnDocument: 'after' }
+    );
+    updatedAgent = agUpdate?.value !== undefined ? agUpdate.value : agUpdate;
+    const newBal = Number(updatedAgent?.CreditLimitBalance) || 0;
+    const txnSeq = await nextSequence(db, 'txn_seq', 100001);
+    transaction = {
+      _id: `TXN-${txnSeq}`,
+      TransactionID: `TXN-${txnSeq}`,
+      SubCompanyID: wonBefore.SubCompanyID,
+      SubCompanyName: updatedAgent?.CompanyName || wonBefore.SubCompanyName,
+      Type: 'CREDIT',
+      Amount: fare,
+      PreviousBalance: newBal - fare,
+      CurrentBalance: newBal,
+      ReferencePNR: wonBefore.PNR,
+      Description: `REFUND (VOID) - PNR ${wonBefore.PNR}`,
+      CreatedBy: actor.LoginID,
+      Date: formatNowServer(),
+      createdAtMs: nowMs
+    };
+    await db.collection('credit_transactions').insertOne(transaction);
+    if (updatedAgent) {
+      const { PassCode: _p, TwoFactorSecret: _s, ...safeAgent } = updatedAgent;
+      updatedAgent = safeAgent;
+    }
+  }
 
   await logAudit(db, {
     actor,
     action: `BOOKING_${nextStatus.toUpperCase().replace(/\s+/g, '_')}`,
     resourceType: 'booking',
     resourceId: bookingId,
-    summary: `Changed PNR ${booking.PNR} from ${booking.ApprovalStatus} to ${nextStatus}`,
-    before: { ApprovalStatus: booking.ApprovalStatus },
+    summary: `Changed PNR ${wonBefore.PNR} from ${wonBefore.ApprovalStatus} to ${nextStatus}`,
+    before: { ApprovalStatus: wonBefore.ApprovalStatus },
     after: { ApprovalStatus: nextStatus, reason }
   });
 
-  return { ...booking, ...setPatch };
+  return { booking: { ...wonBefore, ...setPatch }, updatedAgent, transaction };
 }
 
 export async function addPassengerAtomic(db, actor, bookingId, paxData) {

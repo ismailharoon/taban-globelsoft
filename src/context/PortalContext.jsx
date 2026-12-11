@@ -11,7 +11,7 @@ import {
   buildOtpAuthUri
 } from '../utils/security';
 import { getPassengerAgeError } from '../utils/passengerAge';
-import { apiCall, setAuthToken, clearAuthToken, getAuthToken } from '../utils/apiClient';
+import { apiCall } from '../utils/apiClient';
 
 const PortalContext = createContext(null);
 const STORAGE_KEY = 'bookly_live_db_v2';
@@ -69,21 +69,17 @@ function generatePNR(prefix = 'PN') {
   return out;
 }
 
+function getEmptyDbState() {
+  return JSON.parse(JSON.stringify(initialSeedData));
+}
+
 function loadLocalDb() {
+  // Clean up any legacy full-DB localStorage caches so shared PCs never leak previous user data
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.bookings)) return parsed;
-    }
-  } catch (e) {
-    console.warn('Failed to parse local DB, seeding fresh state:', e);
-  }
-  const fresh = JSON.parse(JSON.stringify(initialSeedData));
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('ota_portal_token');
   } catch {}
-  return fresh;
+  return getEmptyDbState();
 }
 
 export function getLocalTodayYmd(now = new Date()) {
@@ -597,19 +593,16 @@ export function PortalProvider({ children }) {
   const fetchRemoteDb = useCallback(async () => {
     if (pendingSavesRef.current > 0) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    if (!getAuthToken() && !localStorage.getItem('ota_portal_user')) return;
+    if (!localStorage.getItem('ota_portal_user')) return;
     try {
       const data = await apiCall('/api/db');
       if (data?.ok && data.state && pendingSavesRef.current === 0) {
         setDbState(data.state);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(data.state));
-        } catch {}
       }
     } catch (err) {
       if (err?.statusCode === 401) {
-        clearAuthToken();
         setUser(null);
+        setDbState(getEmptyDbState());
         setShowTimeoutModal(false);
         localStorage.removeItem('ota_portal_user');
         localStorage.removeItem(LAST_ACTIVITY_KEY);
@@ -620,7 +613,7 @@ export function PortalProvider({ children }) {
   useEffect(() => {
     if (!user) return;
     fetchRemoteDb();
-    const interval = setInterval(fetchRemoteDb, 15000);
+    const interval = setInterval(fetchRemoteDb, 30000);
     const handleFocus = () => fetchRemoteDb();
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') fetchRemoteDb();
@@ -717,12 +710,10 @@ export function PortalProvider({ children }) {
       };
     }
 
-    if (res.token) setAuthToken(res.token);
     setUser(res.user);
     localStorage.setItem('ota_portal_user', JSON.stringify(res.user));
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     addToast(`Welcome, ${res.user.FullName || res.user.LoginID}`, 'success');
-    fetchRemoteDb();
     return { status: 'authenticated', user: res.user };
   };
 
@@ -737,21 +728,19 @@ export function PortalProvider({ children }) {
       body: { action: 'verify-2fa', challengeToken, otp: cleanOtp }
     });
 
-    if (res.token) setAuthToken(res.token);
     const authedUser = res.user || pendingUser;
     setUser(authedUser);
     localStorage.setItem('ota_portal_user', JSON.stringify(authedUser));
     localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     addToast(`Google Authenticator Verified. Welcome, ${authedUser.FullName}`, 'success');
-    fetchRemoteDb();
     return { status: 'authenticated', user: authedUser };
   };
 
   const logout = useCallback(
     (reasonMessage = 'Signed out successfully.') => {
       apiCall('/api/auth', { method: 'POST', body: { action: 'logout' } }).catch(() => {});
-      clearAuthToken();
       setUser(null);
+      setDbState(getEmptyDbState());
       setShowTimeoutModal(false);
       localStorage.removeItem('ota_portal_user');
       localStorage.removeItem(LAST_ACTIVITY_KEY);
@@ -847,42 +836,72 @@ export function PortalProvider({ children }) {
     };
   }, [user, logout]);
 
-  // --- Booking mutations (Atomic /api/bookings) ---
+  // In-memory delta updaters (zero redundant GET /api/db round-trips after atomic mutations)
+  const upsertInMemory = (collectionKey, idKey, record) => {
+    if (!record || !record[idKey]) return;
+    setDbState((prev) => {
+      const list = Array.isArray(prev[collectionKey]) ? prev[collectionKey] : [];
+      const exists = list.some((it) => it[idKey] === record[idKey]);
+      return {
+        ...prev,
+        [collectionKey]: exists
+          ? list.map((it) => (it[idKey] === record[idKey] ? record : it))
+          : [record, ...list]
+      };
+    });
+  };
+
+  const removeFromMemory = (collectionKey, idKey, id) => {
+    setDbState((prev) => ({
+      ...prev,
+      [collectionKey]: (Array.isArray(prev[collectionKey]) ? prev[collectionKey] : []).filter(
+        (it) => it[idKey] !== id
+      )
+    }));
+  };
+
+  const applyBookingApiResult = (res) => {
+    if (res?.booking) upsertInMemory('bookings', 'AirGroupBookingID', res.booking);
+    if (res?.updatedAgent) upsertInMemory('subAgents', 'SubCompanyID', res.updatedAgent);
+    if (res?.transaction) upsertInMemory('creditTransactions', 'TransactionID', res.transaction);
+  };
+
+  // --- Booking mutations (Atomic /api/bookings, zero extra GET /api/db calls) ---
   const createBooking = async (bookingPayload) => {
     const res = await runAtomicApi('/api/bookings', {
       action: 'create',
       ...bookingPayload
     });
-    await fetchRemoteDb();
+    applyBookingApiResult(res);
     addToast(`Booking Created Successfully. PNR : ${res.booking?.PNR || ''}`, 'success');
     return res.booking;
   };
 
   const updateBooking = async (id, payload) => {
-    await runAtomicApi('/api/bookings', {
+    const res = await runAtomicApi('/api/bookings', {
       action: 'update-booking',
       bookingId: id,
       patch: payload
     });
-    await fetchRemoteDb();
+    applyBookingApiResult(res);
     addToast('Booking Updated Successfully.', 'success');
   };
 
   const approveBooking = async (id) => {
-    await runAtomicApi('/api/bookings', { action: 'approve', bookingId: id });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/bookings', { action: 'approve', bookingId: id });
+    applyBookingApiResult(res);
     addToast(`Booking ${id} approved successfully.`, 'success');
   };
 
   const rejectBooking = async (id, reason = '') => {
-    await runAtomicApi('/api/bookings', { action: 'reject', bookingId: id, reason });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/bookings', { action: 'reject', bookingId: id, reason });
+    applyBookingApiResult(res);
     addToast(`Booking ${id} rejected successfully.`, 'warning');
   };
 
   const issueTicket = async (id) => {
-    await runAtomicApi('/api/bookings', { action: 'issue', bookingId: id });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/bookings', { action: 'issue', bookingId: id });
+    applyBookingApiResult(res);
     addToast(`E-Ticket issued successfully for booking ${id}.`, 'success');
   };
 
@@ -890,20 +909,20 @@ export function PortalProvider({ children }) {
     if (!String(reason || '').trim()) {
       throw new Error('Void Remarks are required to void a booking.');
     }
-    await runAtomicApi('/api/bookings', { action: 'void', bookingId: id, reason });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/bookings', { action: 'void', bookingId: id, reason });
+    applyBookingApiResult(res);
     addToast('Booking Void Successfully.', 'warning');
   };
 
   const cancelBooking = async (id, reason = '') => {
-    await runAtomicApi('/api/bookings', { action: 'cancel', bookingId: id, reason });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/bookings', { action: 'cancel', bookingId: id, reason });
+    applyBookingApiResult(res);
     addToast(`Booking ${id} cancelled successfully.`, 'warning');
   };
 
   const deleteBooking = async (id) => {
     await runAtomicApi('/api/bookings', { action: 'delete-booking', bookingId: id });
-    await fetchRemoteDb();
+    removeFromMemory('bookings', 'AirGroupBookingID', id);
     addToast('Booking Deleted Successfully.', 'info');
   };
 
@@ -930,23 +949,23 @@ export function PortalProvider({ children }) {
     const ageError = getPassengerAgeError(updatedPassenger, departureDate);
     if (ageError) throw new Error(ageError);
 
-    await runAtomicApi('/api/bookings', {
+    const res = await runAtomicApi('/api/bookings', {
       action: 'update-passenger',
       bookingId,
       passengerId,
       passenger: paxData
     });
-    await fetchRemoteDb();
+    applyBookingApiResult(res);
     addToast('Passenger Updated Successfully.', 'success');
   };
 
   const addBookingPassenger = async (bookingId, paxData) => {
-    await runAtomicApi('/api/bookings', {
+    const res = await runAtomicApi('/api/bookings', {
       action: 'add-passenger',
       bookingId,
       passenger: paxData
     });
-    await fetchRemoteDb();
+    applyBookingApiResult(res);
     addToast(
       `Passenger ${String(paxData?.FirstName || '').toUpperCase()} ${String(paxData?.LastName || '').toUpperCase()} added and booking total updated.`,
       'success'
@@ -954,12 +973,12 @@ export function PortalProvider({ children }) {
   };
 
   const deletePassenger = async (bookingId, passengerId) => {
-    await runAtomicApi('/api/bookings', {
+    const res = await runAtomicApi('/api/bookings', {
       action: 'delete-passenger',
       bookingId,
       passengerId
     });
-    await fetchRemoteDb();
+    applyBookingApiResult(res);
     addToast('Passenger removed and booking total fare updated.', 'info');
   };
 
@@ -976,33 +995,33 @@ export function PortalProvider({ children }) {
 
   // --- Segment mutations (Atomic /api/segments) ---
   const createSegment = async (p) => {
-    await runAtomicApi('/api/segments', { action: 'create', segment: p });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/segments', { action: 'create', segment: p });
+    upsertInMemory('segments', 'AirGroupSegmentID', res.segment);
     addToast('Segment saved successfully.', 'success');
   };
 
   const updateSegment = async (id, payload) => {
-    await runAtomicApi('/api/segments', { action: 'update', segmentId: id, patch: payload });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/segments', { action: 'update', segmentId: id, patch: payload });
+    upsertInMemory('segments', 'AirGroupSegmentID', res.segment);
     addToast('Segment saved successfully.', 'success');
   };
 
   const deleteSegment = async (id) => {
     await runAtomicApi('/api/segments', { action: 'delete', segmentId: id });
-    await fetchRemoteDb();
+    removeFromMemory('segments', 'AirGroupSegmentID', id);
     addToast('Segment Deleted Successfully.', 'info');
   };
 
   // --- SubAgent & User mutations (Atomic /api/sub-agents) ---
   const createSubAgent = async (p) => {
-    await runAtomicApi('/api/sub-agents', { action: 'create', subAgent: p });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/sub-agents', { action: 'create', subAgent: p });
+    upsertInMemory('subAgents', 'SubCompanyID', res.subAgent);
     addToast('SubAgent created successfully.', 'success');
   };
 
   const updateSubAgent = async (id, payload) => {
-    await runAtomicApi('/api/sub-agents', { action: 'update', subCompanyId: id, patch: payload });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/sub-agents', { action: 'update', subCompanyId: id, patch: payload });
+    upsertInMemory('subAgents', 'SubCompanyID', res.subAgent);
     addToast('SubAgent updated successfully.', 'success');
   };
 
@@ -1011,64 +1030,65 @@ export function PortalProvider({ children }) {
     if (amount <= 0) {
       throw new Error('Please enter a valid credit amount greater than 0.');
     }
-    await runAtomicApi('/api/sub-agents', {
+    const res = await runAtomicApi('/api/sub-agents', {
       action: 'topup',
       subCompanyId: id,
       amount,
       type,
       description
     });
-    await fetchRemoteDb();
+    if (res.agent) upsertInMemory('subAgents', 'SubCompanyID', res.agent);
+    if (res.transaction) upsertInMemory('creditTransactions', 'TransactionID', res.transaction);
     addToast(`Added PKR ${amount.toLocaleString('en-US')} credit successfully.`, 'success');
   };
 
   const deleteSubAgent = async (id) => {
     await runAtomicApi('/api/sub-agents', { action: 'delete', subCompanyId: id });
-    await fetchRemoteDb();
+    removeFromMemory('subAgents', 'SubCompanyID', id);
     addToast('SubAgent Deleted Successfully.', 'info');
   };
 
   const createSubAgentUser = async (subCompanyId, u) => {
-    await runAtomicApi('/api/sub-agents', {
+    const res = await runAtomicApi('/api/sub-agents', {
       action: 'create-user',
       subCompanyId,
       user: u
     });
-    await fetchRemoteDb();
+    upsertInMemory('subAgents', 'SubCompanyID', res.subAgent);
     addToast('User created successfully.', 'success');
   };
 
   const updateSubAgentUser = async (subCompanyId, userId, payload) => {
-    await runAtomicApi('/api/sub-agents', {
+    const res = await runAtomicApi('/api/sub-agents', {
       action: 'update-user',
       subCompanyId,
       userId,
       user: payload
     });
-    await fetchRemoteDb();
+    upsertInMemory('subAgents', 'SubCompanyID', res.subAgent);
     addToast('User updated successfully.', 'success');
   };
 
   const deleteSubAgentUser = async (subCompanyId, userId) => {
-    await runAtomicApi('/api/sub-agents', {
+    const res = await runAtomicApi('/api/sub-agents', {
       action: 'delete-user',
       subCompanyId,
       userId
     });
-    await fetchRemoteDb();
+    upsertInMemory('subAgents', 'SubCompanyID', res.subAgent);
     addToast('User Deleted Successfully.', 'info');
   };
 
   // --- Master Admin -> Admin User Management (Atomic /api/admins) ---
   const createAdminUser = async (payload) => {
     const res = await runAtomicApi('/api/admins', { action: 'create', admin: payload });
-    await fetchRemoteDb();
+    upsertInMemory('adminUsers', 'AdminID', res.admin);
     addToast(`Admin "${res.admin?.FullName || payload.FullName}" created successfully.`, 'success');
   };
 
   const updateAdminUser = async (adminId, payload) => {
-    await runAtomicApi('/api/admins', { action: 'update', adminId, patch: payload });
-    await fetchRemoteDb();
+    const res = await runAtomicApi('/api/admins', { action: 'update', adminId, patch: payload });
+    upsertInMemory('adminUsers', 'AdminID', res.admin);
     addToast('Admin account updated successfully.', 'success');
   };
 
@@ -1083,13 +1103,12 @@ export function PortalProvider({ children }) {
 
   const resetAdmin2FA = async (adminId) => {
     await runAtomicApi('/api/admins', { action: 'reset-2fa', adminId });
-    await fetchRemoteDb();
     addToast('2FA has been reset. Admin will scan a new QR code on next login.', 'info');
   };
 
   const deleteAdminUser = async (adminId) => {
     await runAtomicApi('/api/admins', { action: 'delete', adminId });
-    await fetchRemoteDb();
+    removeFromMemory('adminUsers', 'AdminID', adminId);
     addToast('Admin account deleted successfully.', 'info');
   };
 

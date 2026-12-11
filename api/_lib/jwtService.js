@@ -238,3 +238,78 @@ export function requireMasterAdmin(req, res) {
   }
   return claims;
 }
+
+// --- Live DB-backed RBAC Guards (instant disable & permission revocation) ---
+export async function requireLiveAuth(db, req, res) {
+  const claims = requireAuth(req, res);
+  if (!claims) return null;
+
+  if (claims.SubCompanyID === 'ADMIN') {
+    const adm = await db
+      .collection('admin_users')
+      .findOne(
+        { LoginID: claims.LoginID },
+        { projection: { AccountStatus: 1, Role: 1, Permissions: 1, FullName: 1, Email: 1, Phone: 1 } }
+      );
+    if (!adm || adm.AccountStatus === 'Disable') {
+      clearAuthCookie(res);
+      res.status(401).json({ ok: false, error: 'Account disabled or no longer active.' });
+      return null;
+    }
+    return {
+      ...claims,
+      Role: adm.Role || claims.Role,
+      AccountType: adm.Role === 'Master Admin' ? 'Master Admin' : 'Admin',
+      Permissions: adm.Permissions || claims.Permissions || {},
+      FullName: adm.FullName || claims.FullName,
+      Email: adm.Email ?? claims.Email,
+      Phone: adm.Phone ?? claims.Phone
+    };
+  }
+
+  const ag = await db
+    .collection('sub_agents')
+    .findOne(
+      { SubCompanyID: claims.SubCompanyID },
+      { projection: { AccountStatus: 1, CompanyName: 1, Users: 1 } }
+    );
+  if (!ag || ag.AccountStatus === 'Disable') {
+    clearAuthCookie(res);
+    res.status(401).json({ ok: false, error: 'Partner agency account is disabled.' });
+    return null;
+  }
+  const subUser = (ag.Users || []).find(
+    (u) => u.LoginID && u.LoginID.toLowerCase() === String(claims.LoginID).toLowerCase()
+  );
+  if (subUser && subUser.AccountStatus === 'Disable') {
+    clearAuthCookie(res);
+    res.status(401).json({ ok: false, error: 'User account is disabled.' });
+    return null;
+  }
+  return { ...claims, SubCompanyName: ag.CompanyName || claims.SubCompanyName };
+}
+
+export async function requireLiveAdmin(db, req, res, permKey = null) {
+  const actor = await requireLiveAuth(db, req, res);
+  if (!actor) return null;
+  if (actor.SubCompanyID !== 'ADMIN') {
+    res.status(403).json({ ok: false, error: 'Forbidden. Admin access required.' });
+    return null;
+  }
+  const isMaster = actor.Role === 'Master Admin' || actor.AccountType === 'Master Admin';
+  if (permKey && !isMaster && !actor.Permissions?.[permKey]) {
+    res.status(403).json({ ok: false, error: `Forbidden. Missing "${permKey}" permission.` });
+    return null;
+  }
+  return actor;
+}
+
+export async function requireLiveMasterAdmin(db, req, res) {
+  const actor = await requireLiveAdmin(db, req, res);
+  if (!actor) return null;
+  if (actor.Role !== 'Master Admin' && actor.AccountType !== 'Master Admin') {
+    res.status(403).json({ ok: false, error: 'Forbidden. Master Admin access required.' });
+    return null;
+  }
+  return actor;
+}
