@@ -582,7 +582,8 @@ export function PortalProvider({ children }) {
   const [language, setLanguage] = useState('English');
   const [showTimeoutModal, setShowTimeoutModal] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const isSavingRef = useRef(false);
+  const pendingSavesRef = useRef(0);
+  const saveQueueRef = useRef(Promise.resolve());
 
   const addToast = useCallback((message, type = 'success') => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -593,12 +594,13 @@ export function PortalProvider({ children }) {
   }, []);
 
   const fetchRemoteDb = useCallback(async () => {
-    if (isSavingRef.current) return;
+    if (pendingSavesRef.current > 0) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     try {
       const res = await fetch('/api/db', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (data?.ok && data.state) {
+      if (data?.ok && data.state && pendingSavesRef.current === 0) {
         setDbState(data.state);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(data.state));
@@ -611,44 +613,105 @@ export function PortalProvider({ children }) {
 
   useEffect(() => {
     fetchRemoteDb();
-    const interval = setInterval(fetchRemoteDb, 4000);
+    const interval = setInterval(fetchRemoteDb, 15000);
     const handleFocus = () => fetchRemoteDb();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') fetchRemoteDb();
+    };
     window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [fetchRemoteDb]);
 
-  const saveRemoteDb = useCallback(async (nextState) => {
-    isSavingRef.current = true;
-    try {
-      const res = await fetch('/api/db', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextState)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.ok && data.state) {
-          setDbState(data.state);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(data.state));
-          } catch {}
+  const saveRemoteDb = useCallback(
+    (nextState) => {
+      pendingSavesRef.current += 1;
+      const runSave = async () => {
+        try {
+          const res = await fetch('/api/db', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(nextState)
+          });
+          if (!res.ok) {
+            addToast(
+              `Cloud save failed (HTTP ${res.status}). Please refresh and verify your last action.`,
+              'error'
+            );
+            return;
+          }
+          const data = await res.json();
+          if (data?.ok && data.state) {
+            if (pendingSavesRef.current <= 1) {
+              setDbState(data.state);
+              try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(data.state));
+              } catch {}
+            }
+          } else {
+            addToast(
+              'Cloud sync warning: server did not confirm save. Please check your connection.',
+              'error'
+            );
+          }
+        } catch (err) {
+          console.warn('Cloud DB sync warning:', err);
+          addToast(
+            'Internet/Cloud sync failed! Your last change may not be saved to server.',
+            'error'
+          );
+        } finally {
+          pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
         }
-      }
-    } catch (err) {
-      console.warn('Cloud DB sync warning:', err);
-    } finally {
-      isSavingRef.current = false;
+      };
+
+      saveQueueRef.current = saveQueueRef.current.then(runSave, runSave);
+      return saveQueueRef.current;
+    },
+    [addToast]
+  );
+
+  // Stamp _updatedAtMs ONLY on records actually added or modified in this action
+  // so stale browser tabs can never overwrite newer server records.
+  const stampChangedRecords = (prevState, nextState) => {
+    const nowMs = Date.now();
+    const collections = [
+      ['bookings', 'AirGroupBookingID'],
+      ['segments', 'AirGroupSegmentID'],
+      ['flights', 'AirGroupID'],
+      ['subAgents', 'SubCompanyID'],
+      ['adminUsers', 'AdminID']
+    ];
+    for (const [key, idKey] of collections) {
+      const nextArr = nextState[key];
+      if (!Array.isArray(nextArr)) continue;
+      const prevMap = new Map(
+        (Array.isArray(prevState?.[key]) ? prevState[key] : [])
+          .filter((it) => it && it[idKey])
+          .map((it) => [it[idKey], it])
+      );
+      nextState[key] = nextArr.map((item) => {
+        if (!item || !item[idKey]) return item;
+        const oldItem = prevMap.get(item[idKey]);
+        if (!oldItem || JSON.stringify(oldItem) !== JSON.stringify(item)) {
+          return { ...item, _updatedAtMs: nowMs };
+        }
+        return item;
+      });
     }
-  }, []);
+    return nextState;
+  };
 
   const updateLocalDb = useCallback(
     (updater) => {
       setDbState((prev) => {
-        const next =
+        const rawNext =
           typeof updater === 'function' ? updater(JSON.parse(JSON.stringify(prev))) : updater;
+        const next = stampChangedRecords(prev, rawNext);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
         } catch {}
@@ -659,60 +722,7 @@ export function PortalProvider({ children }) {
     [saveRemoteDb]
   );
 
-  // Auto-cancel expired unissued Sub-Agent bookings (Main Admin / DIRECT bookings never expire)
-  useEffect(() => {
-    const checkExpiredBookings = () => {
-      const nowMs = Date.now();
-      const hasExpired = (dbState.bookings || []).some((b) => {
-        if (!b.SubCompanyID || b.SubCompanyID === 'DIRECT') return false;
-        if (
-          b.ApprovalStatus === 'Ticket Issued' ||
-          b.ApprovalStatus === 'Cancelled' ||
-          b.ApprovalStatus === 'Rejected' ||
-          b.ApprovalStatus === 'Ticket Void'
-        ) {
-          return false;
-        }
-        if (!b.PnrExpiresAt) return false;
-        const expMs = new Date(b.PnrExpiresAt).getTime();
-        return !isNaN(expMs) && nowMs >= expMs;
-      });
-
-      if (!hasExpired) return;
-
-      updateLocalDb((draft) => {
-        const currentMs = Date.now();
-        draft.bookings = (draft.bookings || []).map((b) => {
-          if (!b.SubCompanyID || b.SubCompanyID === 'DIRECT') return b;
-          if (
-            b.ApprovalStatus === 'Ticket Issued' ||
-            b.ApprovalStatus === 'Cancelled' ||
-            b.ApprovalStatus === 'Rejected' ||
-            b.ApprovalStatus === 'Ticket Void'
-          ) {
-            return b;
-          }
-          if (!b.PnrExpiresAt) return b;
-          const expMs = new Date(b.PnrExpiresAt).getTime();
-          if (!isNaN(expMs) && currentMs >= expMs) {
-            return {
-              ...b,
-              ApprovalStatus: 'Cancelled',
-              VoidLoginID: 'SYSTEM (PNR EXPIRED)',
-              VoidDateTime: formatNow(),
-              VoidReason: 'Auto-cancelled: PNR expiry time elapsed before ticket issuance'
-            };
-          }
-          return b;
-        });
-        return draft;
-      });
-    };
-
-    checkExpiredBookings();
-    const expInterval = setInterval(checkExpiredBookings, 15000);
-    return () => clearInterval(expInterval);
-  }, [dbState.bookings, updateLocalDb]);
+  // Sub-Agent PNR auto-expiry is now handled safely server-side in /api/db so idle tabs never push stale writes.
 
   const enriched = React.useMemo(() => computeEnriched(dbState), [dbState]);
 
@@ -1046,12 +1056,6 @@ export function PortalProvider({ children }) {
       clearInterval(timer);
     };
   }, [user, logout]);
-
-  const resetDemoData = async () => {
-    const fresh = JSON.parse(JSON.stringify(initialSeedData));
-    updateLocalDb(fresh);
-    addToast('All portal records cleared (Fresh state).', 'info');
-  };
 
   // --- Booking mutations ---
   const createBooking = async (bookingPayload) => {
@@ -2441,7 +2445,6 @@ export function PortalProvider({ children }) {
         login,
         verifyOtpAndFinishLogin,
         logout,
-        resetDemoData,
         createBooking,
         updateBooking,
         approveBooking,

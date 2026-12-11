@@ -58,24 +58,161 @@ async function getDatabase() {
   return db;
 }
 
-// Merge incoming array with existing DB array by primary key so concurrent creates from other agents are never lost
-function mergeArrayByKey(existingArr = [], incomingArr, idKey, deletedSet, appendOnly = false) {
+const BACKUP_COLLECTION = 'portal_state_backups';
+const BACKUP_INTERVAL_MS = 30 * 60 * 1000; // Auto-snapshot every 30 minutes
+const MAX_BACKUPS = 48; // Keep 24 hours of rolling snapshots
+
+const BOOKING_STATUS_RANK = {
+  Pending: 1,
+  Approved: 2,
+  'Ticket Issued': 3,
+  'Ticket Void': 4,
+  Cancelled: 4,
+  Rejected: 4
+};
+
+function formatServerNow() {
+  return new Date().toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
+// Server-side Sub-Agent PNR auto-expiry (never rely on stale client tabs to push expiries)
+function expireStaleSubAgentBookings(bookings = []) {
+  const nowMs = Date.now();
+  let changed = false;
+  const next = (Array.isArray(bookings) ? bookings : []).map((b) => {
+    if (!b || !b.SubCompanyID || b.SubCompanyID === 'DIRECT') return b;
+    if (
+      b.ApprovalStatus === 'Ticket Issued' ||
+      b.ApprovalStatus === 'Cancelled' ||
+      b.ApprovalStatus === 'Rejected' ||
+      b.ApprovalStatus === 'Ticket Void'
+    ) {
+      return b;
+    }
+    if (!b.PnrExpiresAt) return b;
+    const expMs = new Date(b.PnrExpiresAt).getTime();
+    if (!isNaN(expMs) && nowMs >= expMs) {
+      changed = true;
+      return {
+        ...b,
+        ApprovalStatus: 'Cancelled',
+        VoidLoginID: 'SYSTEM (PNR EXPIRED)',
+        VoidDateTime: formatServerNow(),
+        VoidReason: 'Auto-cancelled: PNR expiry time elapsed before ticket issuance',
+        _updatedAtMs: nowMs
+      };
+    }
+    return b;
+  });
+  return { bookings: next, changed };
+}
+
+// Merge incoming array with existing DB array by primary key with per-record timestamp protection
+// so a stale browser tab can NEVER overwrite a newer edited or issued record.
+function mergeArrayByKey(
+  existingArr = [],
+  incomingArr,
+  idKey,
+  deletedSet,
+  appendOnly = false,
+  isBookings = false
+) {
   if (!Array.isArray(incomingArr)) {
     return Array.isArray(existingArr) ? existingArr : [];
   }
-  const incomingIds = new Set(
-    incomingArr.map((item) => item && item[idKey]).filter(Boolean)
-  );
-  const preservedConcurrent = (Array.isArray(existingArr) ? existingArr : []).filter((item) => {
+  const existingList = Array.isArray(existingArr) ? existingArr : [];
+  const existingById = new Map();
+  for (const item of existingList) {
+    if (item && item[idKey]) existingById.set(item[idKey], item);
+  }
+
+  const incomingIds = new Set();
+  const mergedIncoming = [];
+
+  for (const inc of incomingArr) {
+    if (!inc || !inc[idKey]) continue;
+    const id = inc[idKey];
+    if (deletedSet.has(id)) continue;
+    incomingIds.add(id);
+
+    const ex = existingById.get(id);
+    if (!ex) {
+      mergedIncoming.push(inc);
+      continue;
+    }
+
+    const exTs = Number(ex._updatedAtMs) || 0;
+    const incTs = Number(inc._updatedAtMs) || 0;
+
+    // 1. Strict stale-timestamp guard: older client copy can never overwrite newer server record
+    if (exTs > 0 && incTs < exTs) {
+      mergedIncoming.push(ex);
+      continue;
+    }
+
+    // 2. Booking status downgrade guard when timestamps are equal or missing on legacy records
+    if (isBookings && incTs <= exTs) {
+      const exRank = BOOKING_STATUS_RANK[ex.ApprovalStatus] || 0;
+      const incRank = BOOKING_STATUS_RANK[inc.ApprovalStatus] || 0;
+      if (exRank > incRank) {
+        mergedIncoming.push(ex);
+        continue;
+      }
+      if (exTs > 0 && incTs === exTs) {
+        mergedIncoming.push(ex);
+        continue;
+      }
+    }
+
+    mergedIncoming.push(inc);
+  }
+
+  const preservedConcurrent = existingList.filter((item) => {
     const id = item && item[idKey];
     if (!id) return false;
     if (deletedSet.has(id)) return false;
     if (incomingIds.has(id)) return false;
     if (appendOnly) return true;
-    // Preserve concurrent records created recently by another user/session
     return true;
   });
-  return [...incomingArr.filter((item) => !deletedSet.has(item?.[idKey])), ...preservedConcurrent];
+
+  return [...mergedIncoming, ...preservedConcurrent];
+}
+
+// Rolling automatic snapshot backup in MongoDB Atlas (every 30 mins, keeps latest 48 snapshots)
+async function maybeSaveBackupSnapshot(db, state) {
+  try {
+    const backupCol = db.collection(BACKUP_COLLECTION);
+    const latest = await backupCol.find({}, { projection: { createdAtMs: 1 } }).sort({ createdAtMs: -1 }).limit(1).toArray();
+    const nowMs = Date.now();
+    if (latest.length > 0 && nowMs - (Number(latest[0].createdAtMs) || 0) < BACKUP_INTERVAL_MS) {
+      return;
+    }
+    await backupCol.insertOne({
+      createdAtMs: nowMs,
+      createdAt: new Date(nowMs).toISOString(),
+      bookingsCount: (state.bookings || []).length,
+      segmentsCount: (state.segments || []).length,
+      state
+    });
+    const oldDocs = await backupCol
+      .find({}, { projection: { _id: 1 } })
+      .sort({ createdAtMs: -1 })
+      .skip(MAX_BACKUPS)
+      .toArray();
+    if (oldDocs.length > 0) {
+      await backupCol.deleteMany({ _id: { $in: oldDocs.map((d) => d._id) } });
+    }
+  } catch (err) {
+    console.warn('Backup snapshot warning:', err.message);
+  }
 }
 
 // Sync normalized collections in MongoDB for enterprise reporting, backup, and scalability
@@ -169,6 +306,18 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       const state = await loadOrInitState(collection, db);
+      const { bookings: checkedBookings, changed: expiredAny } = expireStaleSubAgentBookings(
+        state.bookings || []
+      );
+      if (expiredAny) {
+        const nowIso = new Date().toISOString();
+        await collection.updateOne(
+          { _id: STATE_DOC_ID },
+          { $set: { bookings: checkedBookings, updatedAt: nowIso } }
+        );
+        state.bookings = checkedBookings;
+        state.updatedAt = nowIso;
+      }
       return res.status(200).json({
         ok: true,
         state: {
@@ -196,6 +345,16 @@ export default async function handler(req, res) {
       ).slice(-500);
       const deletedSet = new Set(combinedDeletedIds);
 
+      const mergedBookingsRaw = mergeArrayByKey(
+        current.bookings,
+        body.bookings,
+        'AirGroupBookingID',
+        deletedSet,
+        false,
+        true
+      );
+      const { bookings: finalBookings } = expireStaleSubAgentBookings(mergedBookingsRaw);
+
       const nextState = {
         airports: initialSeedData.airports,
         airlines: Array.isArray(body.airlines) ? body.airlines : current.airlines || initialSeedData.airlines,
@@ -203,7 +362,7 @@ export default async function handler(req, res) {
         segments: mergeArrayByKey(current.segments, body.segments, 'AirGroupSegmentID', deletedSet),
         flights: mergeArrayByKey(current.flights, body.flights, 'AirGroupID', deletedSet),
         subAgents: mergeArrayByKey(current.subAgents, body.subAgents, 'SubCompanyID', deletedSet),
-        bookings: mergeArrayByKey(current.bookings, body.bookings, 'AirGroupBookingID', deletedSet),
+        bookings: finalBookings,
         creditTransactions: mergeArrayByKey(
           current.creditTransactions,
           body.creditTransactions,
@@ -222,8 +381,11 @@ export default async function handler(req, res) {
         { upsert: true }
       );
 
-      // Mirror records into dedicated MongoDB collections
-      await syncNormalizedCollections(db, nextState, deletedSet);
+      // Mirror records into dedicated MongoDB collections & take periodic backup snapshot
+      await Promise.all([
+        syncNormalizedCollections(db, nextState, deletedSet),
+        maybeSaveBackupSnapshot(db, nextState)
+      ]);
 
       return res.status(200).json({
         ok: true,

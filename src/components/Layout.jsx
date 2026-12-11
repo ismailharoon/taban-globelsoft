@@ -72,7 +72,6 @@ export default function Layout({ children }) {
     showTimeoutModal,
     setShowTimeoutModal,
     extendSession,
-    resetDemoData,
     changeOwnPassword
   } = usePortal();
 
