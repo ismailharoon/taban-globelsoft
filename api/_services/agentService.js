@@ -1,5 +1,5 @@
 import { nextSequence } from '../_lib/mongo.js';
-import { hashPasswordServer } from '../_lib/jwtService.js';
+import { hashPasswordServer, invalidateAuthCache } from '../_lib/jwtService.js';
 import { logAudit } from '../_lib/auditService.js';
 import { formatNowServer } from '../_lib/pricing.js';
 
@@ -128,6 +128,7 @@ export async function updateSubAgentAtomic(db, actor, subCompanyId, patch) {
   cleanPatch._updatedAtMs = Date.now();
 
   await db.collection('sub_agents').updateOne({ _id: existing._id }, { $set: cleanPatch });
+  invalidateAuthCache(`sub:${subCompanyId}`);
   const updated = { ...existing, ...cleanPatch };
   await logAudit(db, {
     actor,
@@ -199,6 +200,7 @@ export async function deleteSubAgentAtomic(db, actor, subCompanyId) {
   const existing = await db.collection('sub_agents').findOne({ SubCompanyID: subCompanyId });
   if (!existing) throw httpError(404, 'Sub-Agent not found.');
   await db.collection('sub_agents').deleteOne({ _id: existing._id });
+  invalidateAuthCache(`sub:${subCompanyId}`);
   await logAudit(db, {
     actor,
     action: 'SUB_AGENT_DELETE',

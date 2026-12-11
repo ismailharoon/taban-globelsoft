@@ -1,5 +1,5 @@
 import { ALL_ADMIN_PERMISSIONS, ensureAdminBootstrap, nextSequence } from '../_lib/mongo.js';
-import { hashPasswordServer, verifyPasswordServer } from '../_lib/jwtService.js';
+import { hashPasswordServer, verifyPasswordServer, invalidateAuthCache } from '../_lib/jwtService.js';
 import { logAudit } from '../_lib/auditService.js';
 import { formatNowServer } from '../_lib/pricing.js';
 
@@ -100,6 +100,7 @@ export async function updateAdminAtomic(db, actor, adminId, patch) {
   cleanPatch._updatedAtMs = Date.now();
 
   await db.collection('admin_users').updateOne({ _id: existing._id }, { $set: cleanPatch });
+  invalidateAuthCache(`adm:${existing.LoginID}`);
   const updated = { ...existing, ...cleanPatch };
   await logAudit(db, {
     actor,
@@ -137,6 +138,7 @@ export async function deleteAdminAtomic(db, actor, adminId) {
   }
 
   await db.collection('admin_users').deleteOne({ _id: existing._id });
+  invalidateAuthCache(`adm:${existing.LoginID}`);
   await logAudit(db, {
     actor,
     action: 'ADMIN_DELETE',

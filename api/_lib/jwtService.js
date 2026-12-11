@@ -239,19 +239,43 @@ export function requireMasterAdmin(req, res) {
   return claims;
 }
 
-// --- Live DB-backed RBAC Guards (instant disable & permission revocation) ---
+// --- Live DB-backed RBAC Guards with 30s in-memory TTL cache (0ms on warm hits) ---
+const AUTH_CACHE_TTL_MS = 30 * 1000;
+const authStatusCache = new Map();
+
+export function invalidateAuthCache(key = '') {
+  if (!key) {
+    authStatusCache.clear();
+    return;
+  }
+  authStatusCache.delete(String(key).toLowerCase());
+}
+
 export async function requireLiveAuth(db, req, res) {
   const claims = requireAuth(req, res);
   if (!claims) return null;
 
+  const nowMs = Date.now();
+
   if (claims.SubCompanyID === 'ADMIN') {
-    const adm = await db
-      .collection('admin_users')
-      .findOne(
-        { LoginID: claims.LoginID },
-        { projection: { AccountStatus: 1, Role: 1, Permissions: 1, FullName: 1, Email: 1, Phone: 1 } }
-      );
+    const cacheKey = `adm:${String(claims.LoginID || '').toLowerCase()}`;
+    const cached = authStatusCache.get(cacheKey);
+    let adm = cached && nowMs - cached.ts < AUTH_CACHE_TTL_MS ? cached.val : null;
+
+    if (!adm) {
+      adm = await db
+        .collection('admin_users')
+        .findOne(
+          { LoginID: claims.LoginID },
+          { projection: { AccountStatus: 1, Role: 1, Permissions: 1, FullName: 1, Email: 1, Phone: 1 } }
+        );
+      if (adm) {
+        authStatusCache.set(cacheKey, { val: adm, ts: nowMs });
+      }
+    }
+
     if (!adm || adm.AccountStatus === 'Disable') {
+      authStatusCache.delete(cacheKey);
       clearAuthCookie(res);
       res.status(401).json({ ok: false, error: 'Account disabled or no longer active.' });
       return null;
@@ -267,13 +291,24 @@ export async function requireLiveAuth(db, req, res) {
     };
   }
 
-  const ag = await db
-    .collection('sub_agents')
-    .findOne(
-      { SubCompanyID: claims.SubCompanyID },
-      { projection: { AccountStatus: 1, CompanyName: 1, Users: 1 } }
-    );
+  const cacheKey = `sub:${String(claims.SubCompanyID || '').toLowerCase()}`;
+  const cached = authStatusCache.get(cacheKey);
+  let ag = cached && nowMs - cached.ts < AUTH_CACHE_TTL_MS ? cached.val : null;
+
+  if (!ag) {
+    ag = await db
+      .collection('sub_agents')
+      .findOne(
+        { SubCompanyID: claims.SubCompanyID },
+        { projection: { AccountStatus: 1, CompanyName: 1, Users: 1 } }
+      );
+    if (ag) {
+      authStatusCache.set(cacheKey, { val: ag, ts: nowMs });
+    }
+  }
+
   if (!ag || ag.AccountStatus === 'Disable') {
+    authStatusCache.delete(cacheKey);
     clearAuthCookie(res);
     res.status(401).json({ ok: false, error: 'Partner agency account is disabled.' });
     return null;
