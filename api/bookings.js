@@ -19,12 +19,23 @@ export default async function handler(req, res) {
   try {
     const db = await getDatabase();
 
-    // GET /api/bookings -> list bookings (Sub-Agents strictly scoped to own SubCompanyID)
+    // GET /api/bookings -> list bookings (supports ?page=1&limit=30; Sub-Agents scoped to own SubCompanyID)
     if (req.method === 'GET') {
       const actor = await requireLiveAuth(db, req, res);
       if (!actor) return;
-      const bookings = await listBookings(db, actor, req.query || {});
-      return sendJson(res, 200, { ok: true, count: bookings.length, bookings });
+      const result = await listBookings(db, actor, req.query || {});
+      if (result && result.paginated) {
+        return sendJson(res, 200, {
+          ok: true,
+          page: result.page,
+          limit: result.limit,
+          total: result.total,
+          totalPages: result.totalPages,
+          count: result.bookings.length,
+          bookings: result.bookings
+        });
+      }
+      return sendJson(res, 200, { ok: true, count: result.length, bookings: result });
     }
 
     // POST /api/bookings -> create booking OR perform atomic booking/passenger action

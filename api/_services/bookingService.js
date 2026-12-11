@@ -62,11 +62,30 @@ export async function listBookings(db, actor, query = {}) {
     filter.PNR = String(query.pnr).trim().toUpperCase();
   }
 
-  return db
+  const cursor = db
     .collection('bookings')
     .find(filter)
-    .sort({ CreatedAtIso: -1, _updatedAtMs: -1 })
-    .toArray();
+    .sort({ CreatedAtIso: -1, _updatedAtMs: -1 });
+
+  // Server-side pagination when page or limit is specified (default 30 records per page)
+  if (query.page !== undefined || query.limit !== undefined) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 30));
+    const [total, bookings] = await Promise.all([
+      db.collection('bookings').countDocuments(filter),
+      cursor.skip((page - 1) * limit).limit(limit).toArray()
+    ]);
+    return {
+      paginated: true,
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      bookings
+    };
+  }
+
+  return cursor.toArray();
 }
 
 export async function createBookingAtomic(db, actor, payload) {
