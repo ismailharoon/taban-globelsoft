@@ -8,7 +8,8 @@ import {
   QrCode,
   KeyRound,
   ArrowRight,
-  Plane
+  Plane,
+  Loader2
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import BooklyLogo from '../components/BooklyLogo';
@@ -206,10 +207,11 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-5 rounded-lg bg-[#1B3664] hover:bg-[#0F172A] text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-3 px-5 rounded-lg bg-[#1B3664] hover:bg-[#0F172A] disabled:opacity-70 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
               >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
-                <ArrowRight className="w-4 h-4" />
+                {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
           ) : (

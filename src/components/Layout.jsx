@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import BooklyLogo from './BooklyLogo';
+import BooklyLoader from './BooklyLoader';
 import { formatCurrencyPKR } from '../utils/exporters';
 import { validateStrongPassword } from '../utils/security';
 
@@ -72,7 +73,9 @@ export default function Layout({ children }) {
     showTimeoutModal,
     setShowTimeoutModal,
     extendSession,
-    changeOwnPassword
+    changeOwnPassword,
+    isInitialLoading,
+    isMutating
   } = usePortal();
 
   const navigate = useNavigate();
@@ -518,7 +521,29 @@ export default function Layout({ children }) {
         </header>
 
         {/* PAGE CONTENT */}
-        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{children}</main>
+        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden relative">
+          {isInitialLoading ? (
+            <div className="min-h-[65vh] flex items-center justify-center">
+              <BooklyLoader
+                size="lg"
+                title="Loading Portal Data..."
+                subtitle="Syncing live flights & reservations"
+              />
+            </div>
+          ) : (
+            children
+          )}
+
+          {/* Global Atomic Action Spinner */}
+          {isMutating && (
+            <BooklyLoader
+              overlay
+              size="md"
+              title="Processing..."
+              subtitle="Please wait while we save changes"
+            />
+          )}
+        </main>
 
         {/* FOOTER */}
         <footer className="bg-white border-t border-slate-200 px-6 py-3 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500">

@@ -576,6 +576,8 @@ export function PortalProvider({ children }) {
 
   const [dbState, setDbState] = useState(() => loadLocalDb());
   const [loading, setLoading] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(() => Boolean(localStorage.getItem('ota_portal_user')));
+  const [activeRequests, setActiveRequests] = useState(0);
   const [language, setLanguage] = useState('English');
   const [showTimeoutModal, setShowTimeoutModal] = useState(false);
   const [toasts, setToasts] = useState([]);
@@ -607,11 +609,17 @@ export function PortalProvider({ children }) {
         localStorage.removeItem('ota_portal_user');
         localStorage.removeItem(LAST_ACTIVITY_KEY);
       }
+    } finally {
+      setIsInitialLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setIsInitialLoading(false);
+      return;
+    }
+    setIsInitialLoading(true);
     fetchRemoteDb();
     const interval = setInterval(fetchRemoteDb, 30000);
     const handleFocus = () => fetchRemoteDb();
@@ -631,11 +639,13 @@ export function PortalProvider({ children }) {
   const runAtomicApi = useCallback(
     async (url, body) => {
       pendingSavesRef.current += 1;
+      setActiveRequests((c) => c + 1);
       try {
         const res = await apiCall(url, { method: 'POST', body });
         return res;
       } finally {
         pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+        setActiveRequests((c) => Math.max(0, c - 1));
       }
     },
     []
@@ -1156,6 +1166,8 @@ export function PortalProvider({ children }) {
         hasPermission,
         adminUsers: enriched.adminUsers,
         loading,
+        isInitialLoading,
+        isMutating: activeRequests > 0,
         language,
         setLanguage,
         showTimeoutModal,
