@@ -2,6 +2,7 @@ import { initialSeedData } from '../src/data/seedData.js';
 import { getDatabase, ensureAdminBootstrap, setApiHeaders, sendJson } from './_lib/mongo.js';
 import { requireLiveAuth } from './_lib/jwtService.js';
 import { runServerPnrExpiry } from './_services/bookingService.js';
+import { listSegmentsWithInventory } from './_services/segmentService.js';
 
 function stripSecrets(item) {
   if (!item) return item;
@@ -64,9 +65,9 @@ export default async function handler(req, res) {
       const isSubAgent = Boolean(actor.SubCompanyID && actor.SubCompanyID !== 'ADMIN');
       const isMaster = actor.Role === 'Master Admin' || actor.AccountType === 'Master Admin';
 
-      const [segments, flights, subAgents, bookings, creditTransactions, adminUsers] =
+      const [segmentsWithInv, flights, subAgents, bookings, creditTransactions, adminUsers] =
         await Promise.all([
-          db.collection('segments').find({}).sort({ DepartureDate: 1 }).toArray(),
+          listSegmentsWithInventory(db),
           db.collection('flights').find({}).toArray(),
           db
             .collection('sub_agents')
@@ -88,6 +89,34 @@ export default async function handler(req, res) {
             ? Promise.resolve([])
             : db.collection('admin_users').find({ LoginID: actor.LoginID }).toArray()
         ]);
+
+      // For Sub-Agents, bookings[] only contains their own agency's PNRs.
+      // Attach ExternalBookedSeats (other agencies' + admin's active seats) so client-side
+      // seat availability and dynamic slab pricing always match true global inventory without leaking other PNRs.
+      const segments = segmentsWithInv.map((s) => {
+        if (!isSubAgent) {
+          return { ...s, ExternalBookedSeats: 0 };
+        }
+        const segId = s.AirGroupSegmentID;
+        let myBooked = 0;
+        for (const b of bookings) {
+          if (
+            b.ApprovalStatus === 'Cancelled' ||
+            b.ApprovalStatus === 'Rejected' ||
+            b.ApprovalStatus === 'Ticket Void'
+          ) {
+            continue;
+          }
+          const segIds = Array.isArray(b.SegmentIDs) ? b.SegmentIDs : [b.AirGroupSegmentID];
+          if (segIds.includes(segId)) {
+            myBooked += (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0);
+          }
+        }
+        return {
+          ...s,
+          ExternalBookedSeats: Math.max(0, (Number(s.BookedSeats) || 0) - myBooked)
+        };
+      });
 
       return sendJson(res, 200, {
         ok: true,

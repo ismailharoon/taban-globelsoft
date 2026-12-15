@@ -415,37 +415,74 @@ export default function SegmentManagement({ flownMode = false }) {
     }
   };
 
+  const editingSeg = editingId
+    ? segments.find((s) => s.AirGroupSegmentID === editingId) || null
+    : null;
+  const minRequiredSeats = editingSeg ? Math.max(0, Number(editingSeg.BookedSeats) || 0) : 0;
+
   const handleTotalSeatsChange = (val) => {
     const tot = Math.max(0, Number(val) || 0);
-    const t1 = Number(form.Tier1Seats) || 0;
-    const t2 = Number(form.Tier2Seats) || 0;
-    const t3 = Number(form.Tier3Seats) || 0;
-    const t4 = Number(form.Tier4Seats) || 0;
-    const rem = Math.max(0, tot - t1 - t2 - t3 - t4);
-    setForm((prev) => ({
-      ...prev,
-      TotalSeats: tot,
-      Tier5Seats: rem
-    }));
+    setForm((prev) => {
+      let t1 = Math.max(0, Number(prev.Tier1Seats) || 0);
+      let t2 = Math.max(0, Number(prev.Tier2Seats) || 0);
+      let t3 = Math.max(0, Number(prev.Tier3Seats) || 0);
+      let t4 = Math.max(0, Number(prev.Tier4Seats) || 0);
+      let t5 = Math.max(0, Number(prev.Tier5Seats) || 0);
+
+      const sum1to4 = t1 + t2 + t3 + t4;
+      if (sum1to4 <= tot) {
+        t5 = Math.max(0, tot - sum1to4);
+      } else {
+        // Trim excess from Tier 5 -> Tier 1 so slab sum NEVER exceeds TotalSeats
+        t5 = 0;
+        let rem = tot;
+        t1 = Math.min(t1, rem);
+        rem -= t1;
+        t2 = Math.min(t2, rem);
+        rem -= t2;
+        t3 = Math.min(t3, rem);
+        rem -= t3;
+        t4 = Math.min(t4, rem);
+      }
+
+      return {
+        ...prev,
+        TotalSeats: tot,
+        Tier1Seats: t1,
+        Tier2Seats: t2,
+        Tier3Seats: t3,
+        Tier4Seats: t4,
+        Tier5Seats: t5
+      };
+    });
   };
 
   const handleTierSeatsChange = (tierNum, val) => {
-    const numVal = Math.max(0, Number(val) || 0);
+    const rawVal = Math.max(0, Number(val) || 0);
     setForm((prev) => {
-      const next = { ...prev, [`Tier${tierNum}Seats`]: numVal };
-      const t1 = Number(next.Tier1Seats) || 0;
-      const t2 = Number(next.Tier2Seats) || 0;
-      const t3 = Number(next.Tier3Seats) || 0;
-      const t4 = Number(next.Tier4Seats) || 0;
-      const t5 = Number(next.Tier5Seats) || 0;
+      const tot = Math.max(0, Number(prev.TotalSeats) || 0);
+      const t1 = Math.max(0, Number(prev.Tier1Seats) || 0);
+      const t2 = Math.max(0, Number(prev.Tier2Seats) || 0);
+      const t3 = Math.max(0, Number(prev.Tier3Seats) || 0);
+      const t4 = Math.max(0, Number(prev.Tier4Seats) || 0);
+      const next = { ...prev };
+
       if (tierNum < 5) {
-        const tot = Number(prev.TotalSeats) || 0;
-        const rem = Math.max(0, tot - t1 - t2 - t3 - t4);
-        next.Tier5Seats = rem;
-        next.TotalSeats = Math.max(tot, t1 + t2 + t3 + t4 + rem);
+        const othersBefore5 =
+          (tierNum === 1 ? 0 : t1) +
+          (tierNum === 2 ? 0 : t2) +
+          (tierNum === 3 ? 0 : t3) +
+          (tierNum === 4 ? 0 : t4);
+        const maxForTier = Math.max(0, tot - othersBefore5);
+        const clamped = Math.min(rawVal, maxForTier);
+        next[`Tier${tierNum}Seats`] = clamped;
+        next.Tier5Seats = Math.max(0, tot - othersBefore5 - clamped);
       } else {
-        next.TotalSeats = t1 + t2 + t3 + t4 + t5;
+        const sum1to4 = t1 + t2 + t3 + t4;
+        const maxForT5 = Math.max(0, tot - sum1to4);
+        next.Tier5Seats = Math.min(rawVal, maxForT5);
       }
+
       return next;
     });
   };
@@ -462,13 +499,32 @@ export default function SegmentManagement({ flownMode = false }) {
     const extractedPrefix = fn.split(/[\s-]+/)[0] || '';
     const airlineCode = (form.OperatingAirline || extractedPrefix).trim().toUpperCase();
 
+    const totalSeats = Math.max(0, Number(form.TotalSeats) || 0);
+    if (totalSeats < 1) {
+      addToast('Total Seats must be at least 1.', 'error');
+      return;
+    }
+    if (editingId && totalSeats < minRequiredSeats) {
+      addToast(
+        `Total Seats (${totalSeats}) cannot be less than currently issued + booked seats (${minRequiredSeats}).`,
+        'error'
+      );
+      return;
+    }
+
     const t1 = Math.max(0, Number(form.Tier1Seats) || 0);
     const t2 = Math.max(0, Number(form.Tier2Seats) || 0);
     const t3 = Math.max(0, Number(form.Tier3Seats) || 0);
     const t4 = Math.max(0, Number(form.Tier4Seats) || 0);
     const t5 = Math.max(0, Number(form.Tier5Seats) || 0);
     const sumSlabs = t1 + t2 + t3 + t4 + t5;
-    const totalSeats = sumSlabs > 0 ? sumSlabs : Number(form.TotalSeats) || 120;
+    if (sumSlabs > totalSeats) {
+      addToast(
+        `Total slab seats (${sumSlabs}) cannot exceed Total Seats (${totalSeats}).`,
+        'error'
+      );
+      return;
+    }
 
     const payload = {
       ...form,
@@ -1148,11 +1204,16 @@ export default function SegmentManagement({ flownMode = false }) {
                   <label className="block font-medium text-slate-700 mb-1">Total Seats</label>
                   <input
                     type="number"
-                    min="1"
+                    min={Math.max(1, minRequiredSeats)}
                     value={form.TotalSeats}
                     onChange={(e) => handleTotalSeatsChange(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono focus:border-[#1B3664] focus:outline-none"
                   />
+                  {editingId && minRequiredSeats > 0 && (
+                    <div className="text-[10px] text-amber-700 font-medium mt-1">
+                      Min: {minRequiredSeats} ({editingSeg?.IssuedSeats || 0} Issued + {editingSeg?.ReservedSeats || 0} Booked)
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Flight Class</label>
@@ -1351,6 +1412,22 @@ export default function SegmentManagement({ flownMode = false }) {
                           <input
                             type="number"
                             min="0"
+                            max={(() => {
+                              const tot = Math.max(0, Number(form.TotalSeats) || 0);
+                              const t1 = Math.max(0, Number(form.Tier1Seats) || 0);
+                              const t2 = Math.max(0, Number(form.Tier2Seats) || 0);
+                              const t3 = Math.max(0, Number(form.Tier3Seats) || 0);
+                              const t4 = Math.max(0, Number(form.Tier4Seats) || 0);
+                              if (slab.num < 5) {
+                                const othersBefore5 =
+                                  (slab.num === 1 ? 0 : t1) +
+                                  (slab.num === 2 ? 0 : t2) +
+                                  (slab.num === 3 ? 0 : t3) +
+                                  (slab.num === 4 ? 0 : t4);
+                                return Math.max(0, tot - othersBefore5);
+                              }
+                              return Math.max(0, tot - (t1 + t2 + t3 + t4));
+                            })()}
                             value={form[`${pfx}Seats`]}
                             onChange={(e) => handleTierSeatsChange(slab.num, e.target.value)}
                             className="w-24 px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 font-mono font-bold text-xs text-[#1B3664] focus:border-[#1B3664] focus:outline-none"

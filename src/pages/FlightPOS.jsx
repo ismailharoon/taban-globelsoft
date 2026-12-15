@@ -227,8 +227,13 @@ export default function FlightPOS() {
   };
 
   const matchingSegments = useMemo(() => {
+    const requestedSeated = Math.max(1, (Number(adultsCount) || 0) + (Number(childrenCount) || 0));
     return (segments || []).filter((seg) => {
-      if (isSubAgent && !isSegmentOpenForBooking(seg)) return false;
+      if (isSubAgent) {
+        if (!isSegmentOpenForBooking(seg)) return false;
+        const avail = Number(seg.SeatsLeft ?? 0);
+        if (avail <= 0 || avail < requestedSeated) return false;
+      }
       if (
         cabinClass !== 'All' &&
         (seg.FlightClass || 'Economy').toLowerCase() !== cabinClass.toLowerCase()
@@ -267,7 +272,7 @@ export default function FlightPOS() {
       if (departDate && !(seg.DepartureDate || '').startsWith(departDate)) return false;
       return true;
     });
-  }, [segments, isSubAgent, fromIata, toIata, departDate, returnDate, cabinClass, tripType, multiCityLegs]);
+  }, [segments, isSubAgent, fromIata, toIata, departDate, returnDate, cabinClass, tripType, multiCityLegs, adultsCount, childrenCount]);
 
   const selectedSegments = useMemo(
     () =>
@@ -346,7 +351,12 @@ export default function FlightPOS() {
     const avail = Number(seg.SeatsLeft ?? seg.TotalSeats) || 0;
 
     if (!selectedSegmentIds.includes(segId) && seatOccupying > avail) {
-      addToast(`Only ${avail} seats left on ${seg.FlightNumber}.`, 'error');
+      addToast(
+        isSubAgent
+          ? `Not enough seats available on ${seg.FlightNumber} for ${seatOccupying} passenger(s).`
+          : `Only ${avail} seats left on ${seg.FlightNumber}.`,
+        'error'
+      );
       return;
     }
 
@@ -371,6 +381,18 @@ export default function FlightPOS() {
 
   useEffect(() => {
     if (selectedSegmentIds.length > 0) {
+      if (isSubAgent) {
+        const seatOccupying = Math.max(1, (Number(adultsCount) || 0) + (Number(childrenCount) || 0));
+        const validIds = selectedSegmentIds.filter((id) => {
+          const seg = (segments || []).find((s) => s.AirGroupSegmentID === id);
+          return seg && (Number(seg.SeatsLeft ?? 0) >= seatOccupying);
+        });
+        if (validIds.length !== selectedSegmentIds.length) {
+          setSelectedSegmentIds(validIds);
+          addToast('Selected flight no longer has enough seats for the updated passenger count.', 'warning');
+          return;
+        }
+      }
       buildPassengerRows(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1179,7 +1201,7 @@ export default function FlightPOS() {
                           <Plane className="w-3 h-3 text-[#1B3664] absolute -top-1.5 right-0" />
                         </div>
                         <span className="text-[10px] font-semibold text-emerald-700">
-                          {seatsLeft} Seats Left
+                          {isSubAgent ? 'Available' : `${seatsLeft} Seats Left`}
                         </span>
                       </div>
 

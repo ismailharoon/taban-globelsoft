@@ -52,6 +52,20 @@ export async function createSegmentAtomic(db, actor, payload) {
   const segId = payload.AirGroupSegmentID || `SEG-${seq}`;
   const nowMs = Date.now();
 
+  const totalSeats = Number(payload.TotalSeats) || 160;
+  const sumSlabs =
+    (Number(payload.Tier1Seats) || 0) +
+    (Number(payload.Tier2Seats) || 0) +
+    (Number(payload.Tier3Seats) || 0) +
+    (Number(payload.Tier4Seats) || 0) +
+    (Number(payload.Tier5Seats) || 0);
+  if (sumSlabs > totalSeats) {
+    throw httpError(
+      400,
+      `Sum of slab seats (${sumSlabs}) cannot exceed Total Seats (${totalSeats}).`
+    );
+  }
+
   const doc = {
     ...payload,
     _id: segId,
@@ -59,7 +73,7 @@ export async function createSegmentAtomic(db, actor, payload) {
     FlightNumber: String(payload.FlightNumber).trim().toUpperCase(),
     DepartureIata: String(payload.DepartureIata).trim().toUpperCase(),
     ArrivalIata: String(payload.ArrivalIata).trim().toUpperCase(),
-    TotalSeats: Number(payload.TotalSeats) || 160,
+    TotalSeats: totalSeats,
     CreatedAt: formatNowServer(),
     _updatedAtMs: nowMs
   };
@@ -82,7 +96,54 @@ export async function updateSegmentAtomic(db, actor, segmentId, patch) {
   const cleanPatch = { ...patch };
   delete cleanPatch._id;
   delete cleanPatch.AirGroupSegmentID;
+  delete cleanPatch.BookedSeats;
+  delete cleanPatch.IssuedSeats;
+  delete cleanPatch.ReservedSeats;
+  delete cleanPatch.SeatsLeft;
+  delete cleanPatch.AvailableSeats;
+  delete cleanPatch.ExternalBookedSeats;
   cleanPatch._updatedAtMs = Date.now();
+
+  const merged = { ...existing, ...cleanPatch };
+  const nextTotalSeats = Number(merged.TotalSeats) || 0;
+  const sumSlabs =
+    (Number(merged.Tier1Seats) || 0) +
+    (Number(merged.Tier2Seats) || 0) +
+    (Number(merged.Tier3Seats) || 0) +
+    (Number(merged.Tier4Seats) || 0) +
+    (Number(merged.Tier5Seats) || 0);
+
+  if (sumSlabs > nextTotalSeats) {
+    throw httpError(
+      400,
+      `Sum of slab seats (${sumSlabs}) cannot exceed Total Seats (${nextTotalSeats}).`
+    );
+  }
+
+  // Enforce: TotalSeats cannot be reduced below currently issued + booked seats
+  const activeBookings = await db
+    .collection('bookings')
+    .find({
+      $or: [{ SegmentIDs: segmentId }, { AirGroupSegmentID: segmentId }],
+      ApprovalStatus: { $nin: ['Cancelled', 'Rejected', 'Ticket Void'] }
+    })
+    .project({ ApprovalStatus: 1, AdultCount: 1, ChildCount: 1 })
+    .toArray();
+
+  let issuedSeats = 0;
+  let reservedSeats = 0;
+  for (const b of activeBookings) {
+    const seated = (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0);
+    if (b.ApprovalStatus === 'Ticket Issued') issuedSeats += seated;
+    else reservedSeats += seated;
+  }
+  const occupiedSeats = issuedSeats + reservedSeats;
+  if (nextTotalSeats < occupiedSeats) {
+    throw httpError(
+      400,
+      `Total seats (${nextTotalSeats}) cannot be less than currently occupied seats (${occupiedSeats}: ${issuedSeats} Issued + ${reservedSeats} Booked).`
+    );
+  }
 
   await db.collection('segments').updateOne({ _id: existing._id }, { $set: cleanPatch });
   const updated = { ...existing, ...cleanPatch };

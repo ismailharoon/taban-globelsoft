@@ -49,7 +49,7 @@ export function calculateSegmentBookedSeats(segId, activeBookings = []) {
 export function getSegmentTotalSeats(seg) {
   const tierSeats = [1, 2, 3, 4, 5].map((k) => Number(seg?.[`Tier${k}Seats`]) || 0);
   const sumTiers = tierSeats.reduce((a, b) => a + b, 0);
-  return sumTiers > 0 ? sumTiers : Number(seg?.TotalSeats) || 0;
+  return Number(seg?.TotalSeats) > 0 ? Number(seg.TotalSeats) : sumTiers;
 }
 
 export function calculateSegmentPassengerTotalServer(

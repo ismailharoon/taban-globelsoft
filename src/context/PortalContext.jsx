@@ -304,7 +304,8 @@ function computeEnriched(db) {
       .filter((b) => b.ApprovalStatus !== 'Ticket Issued')
       .reduce((sum, b) => sum + (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0), 0);
 
-    const bookedSeats = issuedSeats + reservedSeats;
+    const externalBooked = Math.max(0, Number(s.ExternalBookedSeats) || 0);
+    const bookedSeats = issuedSeats + reservedSeats + externalBooked;
 
     const t1Seats = Number(s.Tier1Seats) || 0;
     const t2Seats = Number(s.Tier2Seats) || 0;
@@ -315,7 +316,7 @@ function computeEnriched(db) {
     const sumTierSeats = tierSeatsArr.reduce((a, b) => a + b, 0);
     const hasTiers = sumTierSeats > 0;
 
-    const totalSeats = hasTiers ? sumTierSeats : Number(s.TotalSeats) || 0;
+    const totalSeats = Number(s.TotalSeats) > 0 ? Number(s.TotalSeats) : sumTierSeats;
     const seatsLeft = Math.max(0, totalSeats - bookedSeats);
 
     const tierLeftArr = [];
@@ -621,7 +622,7 @@ export function PortalProvider({ children }) {
     }
     setIsInitialLoading(true);
     fetchRemoteDb();
-    const interval = setInterval(fetchRemoteDb, 30000);
+    const interval = setInterval(fetchRemoteDb, 15000);
     const handleFocus = () => fetchRemoteDb();
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') fetchRemoteDb();
