@@ -1273,6 +1273,9 @@ export default function FlightPOS() {
       {selectedSegments.length > 0 && (
         <form
           onSubmit={handleCreateBooking}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+          }}
           className="bg-white rounded-xl border border-[#1B3664] shadow-lg overflow-hidden"
         >
           <div className="bg-[#1D314F] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

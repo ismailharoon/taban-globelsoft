@@ -20,6 +20,7 @@ import {
   downloadSegmentSlabReportExcel
 } from '../utils/exporters';
 import { DateTimeInputDDMMYYYY, formatDateDDMMYYYY } from '../components/DateInputDDMMYYYY';
+import ConfirmActionModal from '../components/ConfirmActionModal';
 
 const INITIAL_SEGMENT_FORM = {
   FlightNumber: '',
@@ -134,6 +135,20 @@ export default function SegmentManagement({ flownMode = false }) {
   const [detailsSegment, setDetailsSegment] = useState(null);
   const [slabReportSegment, setSlabReportSegment] = useState(null);
   const [slabReportFilter, setSlabReportFilter] = useState('ALL_ACTIVE');
+  const [confirmState, setConfirmState] = useState(null);
+
+  const askConfirm = ({ title, message, confirmLabel, variant = 'navy', action }) => {
+    setConfirmState({
+      title,
+      message,
+      confirmLabel,
+      variant,
+      onConfirm: async () => {
+        setConfirmState(null);
+        await action();
+      }
+    });
+  };
 
   // Build CFO 5-Slab Sector Sales & Revenue Breakdown for a Segment
   const buildSegmentSlabReport = (seg, filterMode = 'ALL_ACTIVE') => {
@@ -553,16 +568,26 @@ export default function SegmentManagement({ flownMode = false }) {
       BaggageCountINF: String(form.BaggageINF ?? '0')
     };
 
-    try {
-      if (editingId) {
-        await updateSegment(editingId, payload);
-      } else {
-        await createSegment(payload);
+    askConfirm({
+      title: editingId ? 'Confirm Segment Update' : 'Confirm New Segment',
+      message: editingId
+        ? `Save changes to segment ${fn} (${form.DepartureIata} -> ${form.ArrivalIata}, ${totalSeats} Total Seats)?`
+        : `Create new flight segment ${fn} (${form.DepartureIata} -> ${form.ArrivalIata}, ${totalSeats} Total Seats)?`,
+      confirmLabel: editingId ? 'Yes, Update Segment' : 'Yes, Create Segment',
+      variant: 'navy',
+      action: async () => {
+        try {
+          if (editingId) {
+            await updateSegment(editingId, payload);
+          } else {
+            await createSegment(payload);
+          }
+          setShowEditor(false);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
       }
-      setShowEditor(false);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    });
   };
 
   // Only reflect TICKET ISSUED bookings in Excel & Word manifests
@@ -758,11 +783,15 @@ export default function SegmentManagement({ flownMode = false }) {
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (window.confirm(`Delete segment ${seg.FlightNumber}?`)) {
-                                deleteSegment(seg.AirGroupSegmentID);
-                              }
-                            }}
+                            onClick={() =>
+                              askConfirm({
+                                title: 'Delete Flight Segment',
+                                message: `Are you sure you want to delete segment ${seg.FlightNumber} (${seg.DepartureIata} -> ${seg.ArrivalIata})?`,
+                                confirmLabel: 'Yes, Delete Segment',
+                                variant: 'danger',
+                                action: () => deleteSegment(seg.AirGroupSegmentID)
+                              })
+                            }
                             className="p-1.5 rounded-lg border border-slate-200 hover:border-red-600 text-slate-500 hover:text-red-600 cursor-pointer"
                             title="Delete Segment"
                           >
@@ -1127,7 +1156,13 @@ export default function SegmentManagement({ flownMode = false }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveSegment} className="p-5 overflow-y-auto space-y-4 text-xs">
+            <form
+              onSubmit={handleSaveSegment}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 overflow-y-auto space-y-4 text-xs"
+            >
               {/* Row 1: Departure & Arrival */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                 <div>
@@ -1569,6 +1604,15 @@ export default function SegmentManagement({ flownMode = false }) {
           </div>
         </div>
       )}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

@@ -205,22 +205,30 @@ export default function FlightBookings() {
 
   const handleSaveBookingEdit = async (e) => {
     e.preventDefault();
-    try {
-      await updateBooking(editingBooking.AirGroupBookingID, {
-        SubCompanyID: editingBooking.SubCompanyID,
-        BookingTimeLimit:
-          editingBooking.ApprovalStatus === 'Ticket Issued'
-            ? ''
-            : editingBooking.BookingTimeLimit,
-        PNR: editingBooking.PNR,
-        EmailAddress: editingBooking.EmailAddress,
-        MobileNumber: editingBooking.MobileNumber,
-        Remarks: editingBooking.Remarks
-      });
-      setEditingBooking(null);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    askConfirm({
+      title: 'Confirm Booking Update',
+      message: `Save changes to booking PNR ${editingBooking.PNR}?`,
+      confirmLabel: 'Yes, Update Booking',
+      variant: 'navy',
+      action: async () => {
+        try {
+          await updateBooking(editingBooking.AirGroupBookingID, {
+            SubCompanyID: editingBooking.SubCompanyID,
+            BookingTimeLimit:
+              editingBooking.ApprovalStatus === 'Ticket Issued'
+                ? ''
+                : editingBooking.BookingTimeLimit,
+            PNR: editingBooking.PNR,
+            EmailAddress: editingBooking.EmailAddress,
+            MobileNumber: editingBooking.MobileNumber,
+            Remarks: editingBooking.Remarks
+          });
+          setEditingBooking(null);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
+      }
+    });
   };
 
   const handleSavePassengerEdit = async (e) => {
@@ -233,16 +241,24 @@ export default function FlightBookings() {
       addToast(ageError, 'error');
       return;
     }
-    try {
-      await updatePassenger(
-        editingPax.bookingId,
-        editingPax.passenger.PassengerID,
-        editingPax.passenger
-      );
-      setEditingPax(null);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    askConfirm({
+      title: 'Confirm Passenger Update',
+      message: `Save updated details for ${editingPax.passenger.FirstName || ''} ${editingPax.passenger.LastName || ''}?`,
+      confirmLabel: 'Yes, Update Passenger',
+      variant: 'navy',
+      action: async () => {
+        try {
+          await updatePassenger(
+            editingPax.bookingId,
+            editingPax.passenger.PassengerID,
+            editingPax.passenger
+          );
+          setEditingPax(null);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
+      }
+    });
   };
 
   return (
@@ -881,7 +897,13 @@ export default function FlightBookings() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleConfirmVoid} className="p-5 space-y-4">
+            <form
+              onSubmit={handleConfirmVoid}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-4"
+            >
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
@@ -937,7 +959,13 @@ export default function FlightBookings() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveBookingEdit} className="p-5 space-y-3.5 text-xs">
+            <form
+              onSubmit={handleSaveBookingEdit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Select Agent:</label>
                 <select
@@ -1055,7 +1083,13 @@ export default function FlightBookings() {
               </button>
             </div>
 
-            <form onSubmit={handleSavePassengerEdit} className="p-5 space-y-3.5 text-xs">
+            <form
+              onSubmit={handleSavePassengerEdit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Title</label>
@@ -1297,7 +1331,10 @@ export default function FlightBookings() {
               </button>
             </div>
             <form
-              onSubmit={async (e) => {
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              onSubmit={(e) => {
                 e.preventDefault();
                 const ageError = getPassengerAgeError(
                   addingPax.passenger,
@@ -1307,12 +1344,20 @@ export default function FlightBookings() {
                   addToast(ageError, 'error');
                   return;
                 }
-                try {
-                  await addBookingPassenger(addingPax.bookingId, addingPax.passenger);
-                  setAddingPax(null);
-                } catch (err) {
-                  addToast(err.message || 'Unable to add passenger.', 'error');
-                }
+                askConfirm({
+                  title: 'Confirm Add Passenger',
+                  message: `Add passenger ${addingPax.passenger.FirstName || ''} ${addingPax.passenger.LastName || ''} (${addingPax.passenger.PassengerType || 'Adult'}) to PNR ${addingPax.pnr}?`,
+                  confirmLabel: 'Yes, Add Passenger',
+                  variant: 'navy',
+                  action: async () => {
+                    try {
+                      await addBookingPassenger(addingPax.bookingId, addingPax.passenger);
+                      setAddingPax(null);
+                    } catch (err) {
+                      addToast(err.message || 'Unable to add passenger.', 'error');
+                    }
+                  }
+                });
               }}
               className="p-5 space-y-4 text-xs"
             >

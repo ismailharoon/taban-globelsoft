@@ -15,6 +15,7 @@ import {
 import { usePortal } from '../context/PortalContext';
 import { formatCurrencyPKR, formatDateTime, downloadAgentStatementExcel } from '../utils/exporters';
 import DateInputDDMMYYYY from '../components/DateInputDDMMYYYY';
+import ConfirmActionModal from '../components/ConfirmActionModal';
 
 const INITIAL_AGENT_FORM = {
   CompanyName: '',
@@ -117,22 +118,47 @@ export default function ManageSubAgents() {
     setShowAgentModal(true);
   };
 
+  const [confirmState, setConfirmState] = useState(null);
+
+  const askConfirm = ({ title, message, confirmLabel, variant = 'navy', action }) => {
+    setConfirmState({
+      title,
+      message,
+      confirmLabel,
+      variant,
+      onConfirm: async () => {
+        setConfirmState(null);
+        await action();
+      }
+    });
+  };
+
   const handleSaveAgent = async (e) => {
     e.preventDefault();
     if (!agentForm.CompanyName.trim()) {
       addToast('Company Name is required.', 'error');
       return;
     }
-    try {
-      if (editingAgentId) {
-        await updateSubAgent(editingAgentId, agentForm);
-      } else {
-        await createSubAgent(agentForm);
+    askConfirm({
+      title: editingAgentId ? 'Confirm Agency Update' : 'Confirm New Partner Agency',
+      message: editingAgentId
+        ? `Save changes to partner agency "${agentForm.CompanyName}"?`
+        : `Register new partner agency "${agentForm.CompanyName}"?`,
+      confirmLabel: editingAgentId ? 'Yes, Update Agency' : 'Yes, Register Agency',
+      variant: 'navy',
+      action: async () => {
+        try {
+          if (editingAgentId) {
+            await updateSubAgent(editingAgentId, agentForm);
+          } else {
+            await createSubAgent(agentForm);
+          }
+          setShowAgentModal(false);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
       }
-      setShowAgentModal(false);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    });
   };
 
   const openAddUserModal = (subCompanyId) => {
@@ -151,16 +177,26 @@ export default function ManageSubAgents() {
 
   const handleSaveUser = async (e) => {
     e.preventDefault();
-    try {
-      if (editingUserId) {
-        await updateSubAgentUser(activeSubCompanyId, editingUserId, userForm);
-      } else {
-        await createSubAgentUser(activeSubCompanyId, userForm);
+    askConfirm({
+      title: editingUserId ? 'Confirm User Update' : 'Confirm New Agency User',
+      message: editingUserId
+        ? `Save changes to user "${userForm.LoginID || userForm.FullName}"?`
+        : `Create new agency user "${userForm.LoginID || userForm.FullName}"?`,
+      confirmLabel: editingUserId ? 'Yes, Update User' : 'Yes, Create User',
+      variant: 'navy',
+      action: async () => {
+        try {
+          if (editingUserId) {
+            await updateSubAgentUser(activeSubCompanyId, editingUserId, userForm);
+          } else {
+            await createSubAgentUser(activeSubCompanyId, userForm);
+          }
+          setShowUserModal(false);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
       }
-      setShowUserModal(false);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    });
   };
 
   const openTopUpModal = (agent) => {
@@ -171,13 +207,22 @@ export default function ManageSubAgents() {
   const handleConfirmTopUp = async (e) => {
     e.preventDefault();
     if (!creditTargetAgent) return;
-    try {
-      await topUpSubAgentCredit(creditTargetAgent.SubCompanyID, Number(topUpAmount));
-      setCreditTargetAgent(null);
-      setTopUpAmount('');
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    const amt = Number(topUpAmount);
+    askConfirm({
+      title: 'Confirm Wallet Top-Up',
+      message: `Apply wallet adjustment of ${formatCurrencyPKR(amt)} to "${creditTargetAgent.CompanyName}"?`,
+      confirmLabel: 'Yes, Apply Top-Up',
+      variant: 'emerald',
+      action: async () => {
+        try {
+          await topUpSubAgentCredit(creditTargetAgent.SubCompanyID, amt);
+          setCreditTargetAgent(null);
+          setTopUpAmount('');
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
+      }
+    });
   };
 
   return (
@@ -449,7 +494,13 @@ export default function ManageSubAgents() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveAgent} className="p-5 overflow-y-auto space-y-4 text-xs">
+            <form
+              onSubmit={handleSaveAgent}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 overflow-y-auto space-y-4 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                 <div className="sm:col-span-2">
                   <label className="block font-medium text-slate-700 mb-1">Company Name *</label>
@@ -604,7 +655,13 @@ export default function ManageSubAgents() {
               </button>
             </div>
 
-            <form onSubmit={handleConfirmTopUp} className="p-5 space-y-4 text-xs">
+            <form
+              onSubmit={handleConfirmTopUp}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-4 text-xs"
+            >
               {/* Current Credit Breakdown */}
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2 font-mono">
                 <div className="flex justify-between">
@@ -732,7 +789,13 @@ export default function ManageSubAgents() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveUser} className="p-5 space-y-3.5 text-xs">
+            <form
+              onSubmit={handleSaveUser}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Login ID *</label>
@@ -1089,6 +1152,15 @@ export default function ManageSubAgents() {
           </div>
         );
       })()}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

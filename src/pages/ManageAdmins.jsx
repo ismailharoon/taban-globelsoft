@@ -160,16 +160,26 @@ export default function ManageAdmins() {
         return;
       }
     }
-    try {
-      if (editingAdmin) {
-        await updateAdminUser(editingAdmin.AdminID, form);
-      } else {
-        await createAdminUser(form);
+    setConfirmDialog({
+      title: editingAdmin ? 'Confirm Admin Update' : 'Confirm New Admin Account',
+      message: editingAdmin
+        ? `Save changes to admin "${form.FullName}" (${form.LoginID})?`
+        : `Create new admin account "${form.FullName}" (${form.LoginID})?`,
+      confirmLabel: editingAdmin ? 'Yes, Update Admin' : 'Yes, Create Admin',
+      variant: 'navy',
+      action: async () => {
+        try {
+          if (editingAdmin) {
+            await updateAdminUser(editingAdmin.AdminID, form);
+          } else {
+            await createAdminUser(form);
+          }
+          setShowModal(false);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
       }
-      setShowModal(false);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    });
   };
 
   const isEditingMaster = editingAdmin?.Role === 'Master Admin';
@@ -351,7 +361,13 @@ export default function ManageAdmins() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs overflow-y-auto">
+            <form
+              onSubmit={handleSave}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-4 text-xs overflow-y-auto"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Full Name *</label>
