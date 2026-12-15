@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import { Download, Printer, X, Loader2 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import BooklyLoader from './BooklyLoader';
 
 function extractTime(dtStr) {
   if (!dtStr) return '-';
@@ -381,7 +382,11 @@ export default function TicketPrintModal({ booking, onClose }) {
               disabled={Boolean(busyAction)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
             >
-              <Download className="w-3.5 h-3.5" />
+              {busyAction === 'pdf' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
               {busyAction === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
             </button>
             <button
@@ -389,7 +394,11 @@ export default function TicketPrintModal({ booking, onClose }) {
               disabled={Boolean(busyAction)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
             >
-              <Printer className="w-3.5 h-3.5" />
+              {busyAction === 'print' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Printer className="w-3.5 h-3.5" />
+              )}
               {busyAction === 'print' ? 'Preparing...' : 'Print'}
             </button>
             <button
@@ -403,7 +412,15 @@ export default function TicketPrintModal({ booking, onClose }) {
         </div>
 
         {/* Printable Document Body (Minimalist International Airline E-Ticket Design) */}
-        <div className="p-5 overflow-y-auto bg-slate-100 flex justify-center">
+        <div className="p-5 overflow-y-auto bg-slate-100 flex justify-center relative">
+          {busyAction && (
+            <BooklyLoader
+              overlay
+              size="md"
+              title={busyAction === 'pdf' ? 'Generating PDF...' : 'Preparing Print...'}
+              subtitle="Rendering high-resolution e-ticket"
+            />
+          )}
           <div
             ref={printRef}
             style={{

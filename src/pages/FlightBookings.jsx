@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -57,6 +57,8 @@ export default function FlightBookings() {
   const [statusFilter, setStatusFilter] = useState('Pending');
   const [agentFilter, setAgentFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 30;
   const [expandedRows, setExpandedRows] = useState({});
 
   // Modals state
@@ -128,6 +130,17 @@ export default function FlightBookings() {
     });
   }, [bookings, statusFilter, agentFilter, searchText]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, agentFilter, searchText]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedBookings = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredBookings.slice(start, start + PAGE_SIZE);
+  }, [filteredBookings, safePage]);
+
   const renderStatusBadge = (status) => {
     switch (status) {
       case 'Pending':
@@ -192,22 +205,30 @@ export default function FlightBookings() {
 
   const handleSaveBookingEdit = async (e) => {
     e.preventDefault();
-    try {
-      await updateBooking(editingBooking.AirGroupBookingID, {
-        SubCompanyID: editingBooking.SubCompanyID,
-        BookingTimeLimit:
-          editingBooking.ApprovalStatus === 'Ticket Issued'
-            ? ''
-            : editingBooking.BookingTimeLimit,
-        PNR: editingBooking.PNR,
-        EmailAddress: editingBooking.EmailAddress,
-        MobileNumber: editingBooking.MobileNumber,
-        Remarks: editingBooking.Remarks
-      });
-      setEditingBooking(null);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    askConfirm({
+      title: 'Confirm Booking Update',
+      message: `Save changes to booking PNR ${editingBooking.PNR}?`,
+      confirmLabel: 'Yes, Update Booking',
+      variant: 'navy',
+      action: async () => {
+        try {
+          await updateBooking(editingBooking.AirGroupBookingID, {
+            SubCompanyID: editingBooking.SubCompanyID,
+            BookingTimeLimit:
+              editingBooking.ApprovalStatus === 'Ticket Issued'
+                ? ''
+                : editingBooking.BookingTimeLimit,
+            PNR: editingBooking.PNR,
+            EmailAddress: editingBooking.EmailAddress,
+            MobileNumber: editingBooking.MobileNumber,
+            Remarks: editingBooking.Remarks
+          });
+          setEditingBooking(null);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
+      }
+    });
   };
 
   const handleSavePassengerEdit = async (e) => {
@@ -220,16 +241,24 @@ export default function FlightBookings() {
       addToast(ageError, 'error');
       return;
     }
-    try {
-      await updatePassenger(
-        editingPax.bookingId,
-        editingPax.passenger.PassengerID,
-        editingPax.passenger
-      );
-      setEditingPax(null);
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
+    askConfirm({
+      title: 'Confirm Passenger Update',
+      message: `Save updated details for ${editingPax.passenger.FirstName || ''} ${editingPax.passenger.LastName || ''}?`,
+      confirmLabel: 'Yes, Update Passenger',
+      variant: 'navy',
+      action: async () => {
+        try {
+          await updatePassenger(
+            editingPax.bookingId,
+            editingPax.passenger.PassengerID,
+            editingPax.passenger
+          );
+          setEditingPax(null);
+        } catch (err) {
+          addToast(err.message, 'error');
+        }
+      }
+    });
   };
 
   return (
@@ -329,7 +358,7 @@ export default function FlightBookings() {
                   </td>
                 </tr>
               ) : (
-                filteredBookings.map((booking) => {
+                paginatedBookings.map((booking) => {
                   const isExpanded = Boolean(expandedRows[booking.AirGroupBookingID]);
                   const isIssued = booking.ApprovalStatus === 'Ticket Issued';
                   const canManageBookings = !isSubAgent && hasPermission('bookingActions');
@@ -809,6 +838,45 @@ export default function FlightBookings() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar (30 records per page) */}
+        {filteredBookings.length > 0 && (
+          <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+            <div>
+              Showing{' '}
+              <span className="font-semibold text-slate-900">
+                {(safePage - 1) * PAGE_SIZE + 1}
+              </span>{' '}
+              to{' '}
+              <span className="font-semibold text-slate-900">
+                {Math.min(safePage * PAGE_SIZE, filteredBookings.length)}
+              </span>{' '}
+              of <span className="font-semibold text-slate-900">{filteredBookings.length}</span>{' '}
+              bookings
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              >
+                Previous
+              </button>
+              <span className="px-3 py-1.5 rounded-lg bg-[#1B3664] text-white font-semibold">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 1. PRINT DETAILS / E-TICKET MODAL */}
@@ -829,7 +897,13 @@ export default function FlightBookings() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleConfirmVoid} className="p-5 space-y-4">
+            <form
+              onSubmit={handleConfirmVoid}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-4"
+            >
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
@@ -885,7 +959,13 @@ export default function FlightBookings() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveBookingEdit} className="p-5 space-y-3.5 text-xs">
+            <form
+              onSubmit={handleSaveBookingEdit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Select Agent:</label>
                 <select
@@ -1003,7 +1083,13 @@ export default function FlightBookings() {
               </button>
             </div>
 
-            <form onSubmit={handleSavePassengerEdit} className="p-5 space-y-3.5 text-xs">
+            <form
+              onSubmit={handleSavePassengerEdit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Title</label>
@@ -1245,7 +1331,10 @@ export default function FlightBookings() {
               </button>
             </div>
             <form
-              onSubmit={async (e) => {
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') e.preventDefault();
+              }}
+              onSubmit={(e) => {
                 e.preventDefault();
                 const ageError = getPassengerAgeError(
                   addingPax.passenger,
@@ -1255,12 +1344,20 @@ export default function FlightBookings() {
                   addToast(ageError, 'error');
                   return;
                 }
-                try {
-                  await addBookingPassenger(addingPax.bookingId, addingPax.passenger);
-                  setAddingPax(null);
-                } catch (err) {
-                  addToast(err.message || 'Unable to add passenger.', 'error');
-                }
+                askConfirm({
+                  title: 'Confirm Add Passenger',
+                  message: `Add passenger ${addingPax.passenger.FirstName || ''} ${addingPax.passenger.LastName || ''} (${addingPax.passenger.PassengerType || 'Adult'}) to PNR ${addingPax.pnr}?`,
+                  confirmLabel: 'Yes, Add Passenger',
+                  variant: 'navy',
+                  action: async () => {
+                    try {
+                      await addBookingPassenger(addingPax.bookingId, addingPax.passenger);
+                      setAddingPax(null);
+                    } catch (err) {
+                      addToast(err.message || 'Unable to add passenger.', 'error');
+                    }
+                  }
+                });
               }}
               className="p-5 space-y-4 text-xs"
             >
