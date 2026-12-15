@@ -156,9 +156,23 @@ export default function TicketPrintModal({ booking, onClose }) {
       );
       const fullWidth = Math.ceil(clone.scrollWidth || 790);
       const fullHeight = Math.ceil(clone.scrollHeight || clone.offsetHeight);
+      const scale = 2.5;
 
-      return await html2canvas(clone, {
-        scale: 2.5,
+      // Measure exact Y bounds of every table row (<tr>) and atomic block so a page break
+      // NEVER slices through the middle of a passenger row or disclaimer clause.
+      const cloneRect = clone.getBoundingClientRect();
+      const protectedRanges = [];
+      clone.querySelectorAll('tr, [data-pdf-block]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const top = Math.max(0, Math.round((r.top - cloneRect.top) * scale));
+        const bottom = Math.round((r.bottom - cloneRect.top) * scale);
+        if (bottom > top) {
+          protectedRanges.push({ top, bottom });
+        }
+      });
+
+      const canvas = await html2canvas(clone, {
+        scale,
         useCORS: true,
         backgroundColor: '#ffffff',
         width: fullWidth,
@@ -169,50 +183,45 @@ export default function TicketPrintModal({ booking, onClose }) {
         scrollY: 0,
         logging: false
       });
+
+      return { canvas, protectedRanges };
     } finally {
       document.body.removeChild(wrapper);
     }
   };
 
-  // Slice a tall canvas into full-width A4 page canvases, snapping breaks to clean whitespace rows
-  const sliceCanvasToPages = (canvas, maxPageHeightPx) => {
+  // Slice a tall canvas into full-width A4 page canvases, snapping cleanly before any <tr> or block
+  const sliceCanvasToPages = (canvas, maxPageHeightPx, protectedRanges = []) => {
     if (canvas.height <= maxPageHeightPx) {
       return [canvas];
     }
 
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const pages = [];
     let y = 0;
 
-    const isRowNearlyWhite = (rowY) => {
-      const rowData = ctx.getImageData(0, rowY, canvas.width, 1).data;
-      let nonWhite = 0;
-      // Sample every 4th pixel for speed
-      for (let i = 0; i < rowData.length; i += 16) {
-        if (rowData[i] < 245 || rowData[i + 1] < 245 || rowData[i + 2] < 245) {
-          nonWhite++;
-          if (nonWhite > 6) return false;
-        }
-      }
-      return true;
-    };
-
     while (y < canvas.height) {
-      let sliceH = Math.min(maxPageHeightPx, canvas.height - y);
-      if (y + sliceH < canvas.height) {
-        // Search upwards up to 240px for a clean white gap so we never cut through text
-        const searchWindow = Math.min(240, Math.floor(sliceH * 0.25));
-        let bestBreak = sliceH;
-        for (let offset = 0; offset < searchWindow; offset++) {
-          const testY = y + sliceH - offset;
-          if (isRowNearlyWhite(testY)) {
-            bestBreak = sliceH - offset;
-            break;
+      let targetEnd = Math.min(y + maxPageHeightPx, canvas.height);
+
+      if (targetEnd < canvas.height) {
+        // Find any protected row/block that straddles targetEnd and snap cleanly before its top
+        let adjusted = true;
+        let guard = 0;
+        while (adjusted && guard < 10) {
+          adjusted = false;
+          guard++;
+          for (const range of protectedRanges) {
+            if (range.top < targetEnd && range.bottom - 2 > targetEnd) {
+              // Only snap if the element isn't taller than an entire page
+              if (range.top > y + 80) {
+                targetEnd = Math.max(y + 80, range.top);
+                adjusted = true;
+              }
+            }
           }
         }
-        sliceH = bestBreak;
       }
 
+      const sliceH = Math.max(1, targetEnd - y);
       const pageCanvas = document.createElement('canvas');
       pageCanvas.width = canvas.width;
       pageCanvas.height = sliceH;
@@ -230,7 +239,7 @@ export default function TicketPrintModal({ booking, onClose }) {
     if (busyAction) return;
     setBusyAction('pdf');
     try {
-      const canvas = await renderTicketCanvas();
+      const { canvas, protectedRanges } = await renderTicketCanvas();
 
       // Generate random owner password so PDF opens/prints freely without prompt
       // while locking modification, copying, and Word editing permissions.
@@ -249,13 +258,13 @@ export default function TicketPrintModal({ booking, onClose }) {
 
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 8;
+      const margin = 6;
       const renderW = pageW - margin * 2;
       const maxH = pageH - margin * 2;
 
       // Always keep full A4 width (never shrink horizontally); split cleanly across pages if tall
       const maxPageHeightPx = Math.floor((maxH / renderW) * canvas.width);
-      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
 
       pageCanvases.forEach((pCanvas, idx) => {
         if (idx > 0) pdf.addPage();
@@ -277,9 +286,9 @@ export default function TicketPrintModal({ booking, onClose }) {
     if (busyAction) return;
     setBusyAction('print');
     try {
-      const canvas = await renderTicketCanvas();
-      const maxPageHeightPx = Math.floor((281 / 194) * canvas.width);
-      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx);
+      const { canvas, protectedRanges } = await renderTicketCanvas();
+      const maxPageHeightPx = Math.floor((285 / 198) * canvas.width);
+      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
       const pagesHtml = pageCanvases
         .map(
           (pCanvas, idx) =>
@@ -903,45 +912,49 @@ export default function TicketPrintModal({ booking, onClose }) {
                 backgroundColor: '#fafafa'
               }}
             >
-              <div
-                style={{
-                  fontWeight: 800,
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.8px',
-                  color: '#0f172a',
-                  borderBottom: '1px solid #e2e8f0',
-                  paddingBottom: '4px',
-                  marginBottom: '6px'
-                }}
-              >
-                Disclaimer
-              </div>
-
-              <div style={{ fontSize: '9.5px', lineHeight: '1.45', color: '#334155' }}>
-                <div
-                  dir="rtl"
-                  style={{ fontWeight: 700, color: '#0f172a', marginBottom: '5px', textAlign: 'right' }}
-                >
-                  داشتن ویزا، معتبر و بلیط برگشت برای مسافران ایرانی هنگام ورود به پاکستان الزامی است
-                </div>
+              <div data-pdf-block="true">
                 <div
                   style={{
                     fontWeight: 800,
-                    fontSize: '9.5px',
+                    fontSize: '10px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.8px',
                     color: '#0f172a',
                     borderBottom: '1px solid #e2e8f0',
                     paddingBottom: '4px',
-                    marginBottom: '5px'
+                    marginBottom: '6px'
                   }}
                 >
-                  Ticket Terms and Conditions
+                  Disclaimer
                 </div>
                 <div
                   dir="rtl"
-                  style={{ marginBottom: '6px', textAlign: 'right' }}
+                  style={{ fontSize: '9.5px', lineHeight: '1.45', fontWeight: 700, color: '#0f172a', marginBottom: '5px', textAlign: 'right' }}
                 >
-                  اگر از ورود و خروج مسافران ایرانی توسط پلیس مهاجرت و گذرنامه جلوگیری شود تمام هزینه های امور از جمله حمل و نقل و گشت و اقامت بر عهده مسافر می باشد، بورد شرکت هواپیمایی تابان هیچ مسئولیتی در این زمینه ندارد
+                  داشتن ویزا، معتبر و بلیط برگشت برای مسافران ایرانی هنگام ورود به پاکستان الزامی است
+                </div>
+              </div>
+
+              <div style={{ fontSize: '9.5px', lineHeight: '1.45', color: '#334155' }}>
+                <div data-pdf-block="true">
+                  <div
+                    style={{
+                      fontWeight: 800,
+                      fontSize: '9.5px',
+                      color: '#0f172a',
+                      borderBottom: '1px solid #e2e8f0',
+                      paddingBottom: '4px',
+                      marginBottom: '5px'
+                    }}
+                  >
+                    Ticket Terms and Conditions
+                  </div>
+                  <div
+                    dir="rtl"
+                    style={{ marginBottom: '6px', textAlign: 'right' }}
+                  >
+                    اگر از ورود و خروج مسافران ایرانی توسط پلیس مهاجرت و گذرنامه جلوگیری شود تمام هزینه های امور از جمله حمل و نقل و گشت و اقامت بر عهده مسافر می باشد، بورد شرکت هواپیمایی تابان هیچ مسئولیتی در این زمینه ندارد
+                  </div>
                 </div>
                 <div
                   style={{
@@ -953,23 +966,24 @@ export default function TicketPrintModal({ booking, onClose }) {
                     color: '#475569'
                   }}
                 >
-                  <div><strong style={{ color: '#0f172a' }}>Check-in Requirements:</strong> Passengers must report and complete check-in formalities at least three (3) hours prior to the scheduled departure time. The Airline reserves the right to deny boarding to passengers who fail to meet the check-in deadline.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Baggage Liability:</strong> The Airline shall not be responsible for cash, jewellery, valuables, important documents, or other valuable items carried in either checked or unchecked baggage, subject to applicable laws and the Airline's Conditions of Carriage.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Flight Schedules:</strong> Flight schedules, departure and arrival times are subject to change and are not guaranteed. In the event of delays or cancellations, the Airline's liability and any passenger entitlement shall be governed by the applicable fare rules and relevant laws.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Ticket Restrictions:</strong> All tickets are non-transferable and non-endorsable and may only be used by the passenger whose name appears on the ticket.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Baggage Allowance:</strong> Excess baggage charges shall apply where baggage exceeds the permitted allowance. Passengers are strictly prohibited from carrying dangerous, hazardous, restricted, or otherwise prohibited items.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Non-Refundable Tickets:</strong> All tickets issued by Taban Airline are non-refundable once issued, except where a refund is expressly required under applicable laws or specifically authorized by the Airline in writing.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Refund Procedures:</strong> Where a refund is permitted or authorized, it shall be processed at the original place of ticket issuance upon presentation of the original ticket and any required Airline authorization or endorsement.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Taxes and Charges:</strong> All applicable taxes and charges known at the time of booking shall be collected during ticket issuance. Any additional taxes, government levies, or charges imposed subsequently may be payable by the passenger at the time of departure.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Travel Documents:</strong> Passengers must possess and present valid passports, visas, and all other travel documents required by the relevant authorities at check-in and boarding. Failure to provide the required documents may result in denied boarding without any refund, subject to applicable laws.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Force Majeure and Operational Disruptions:</strong> In circumstances beyond the Airline's reasonable control, including but not limited to war, security threats, government restrictions, regulatory directives, operational disruptions, or flight cancellations, Taban Airline reserves the right, at its sole discretion and subject to applicable laws, to re-accommodate passengers on an alternative flight or issue a travel voucher for the unused portion of the journey.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Fare Differences:</strong> Where re-accommodation involves an alternative flight or arrangement with a higher applicable fare, the passenger shall be responsible for paying the fare difference. Where a lower-fare alternative is accepted, no refund of the fare difference shall be payable.</div>
-                  <div><strong style={{ color: '#0f172a' }}>No-Show and Offload Policy:</strong> No refund shall be payable in cases of passenger no-show or offloading resulting from the passenger's failure to comply with applicable travel, documentation, security, or boarding requirements, subject to applicable laws.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Minimum Cash Requirement:</strong> Each passenger must carry a minimum amount of USD 350 in cash and present proof of possession at check-in if requested by the Airline or relevant authorities.</div>
-                  <div><strong style={{ color: '#0f172a' }}>Acceptance of Conditions:</strong> Purchase and/or use of this ticket constitutes the passenger's acknowledgement and acceptance of Taban Airline's Conditions of Carriage, applicable fare rules, baggage policies, and liability limitations.</div>
-                  <div style={{ gridColumn: '1 / -1' }}><strong style={{ color: '#0f172a' }}>Visa Copies:</strong> Each passenger is required to submit four (4) copies of their valid visa at the boarding counter for verification and record purposes.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Check-in Requirements:</strong> Passengers must report and complete check-in formalities at least three (3) hours prior to the scheduled departure time. The Airline reserves the right to deny boarding to passengers who fail to meet the check-in deadline.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Baggage Liability:</strong> The Airline shall not be responsible for cash, jewellery, valuables, important documents, or other valuable items carried in either checked or unchecked baggage, subject to applicable laws and the Airline's Conditions of Carriage.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Flight Schedules:</strong> Flight schedules, departure and arrival times are subject to change and are not guaranteed. In the event of delays or cancellations, the Airline's liability and any passenger entitlement shall be governed by the applicable fare rules and relevant laws.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Ticket Restrictions:</strong> All tickets are non-transferable and non-endorsable and may only be used by the passenger whose name appears on the ticket.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Baggage Allowance:</strong> Excess baggage charges shall apply where baggage exceeds the permitted allowance. Passengers are strictly prohibited from carrying dangerous, hazardous, restricted, or otherwise prohibited items.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Non-Refundable Tickets:</strong> All tickets issued by Taban Airline are non-refundable once issued, except where a refund is expressly required under applicable laws or specifically authorized by the Airline in writing.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Refund Procedures:</strong> Where a refund is permitted or authorized, it shall be processed at the original place of ticket issuance upon presentation of the original ticket and any required Airline authorization or endorsement.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Taxes and Charges:</strong> All applicable taxes and charges known at the time of booking shall be collected during ticket issuance. Any additional taxes, government levies, or charges imposed subsequently may be payable by the passenger at the time of departure.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Travel Documents:</strong> Passengers must possess and present valid passports, visas, and all other travel documents required by the relevant authorities at check-in and boarding. Failure to provide the required documents may result in denied boarding without any refund, subject to applicable laws.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Force Majeure and Operational Disruptions:</strong> In circumstances beyond the Airline's reasonable control, including but not limited to war, security threats, government restrictions, regulatory directives, operational disruptions, or flight cancellations, Taban Airline reserves the right, at its sole discretion and subject to applicable laws, to re-accommodate passengers on an alternative flight or issue a travel voucher for the unused portion of the journey.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Fare Differences:</strong> Where re-accommodation involves an alternative flight or arrangement with a higher applicable fare, the passenger shall be responsible for paying the fare difference. Where a lower-fare alternative is accepted, no refund of the fare difference shall be payable.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>No-Show and Offload Policy:</strong> No refund shall be payable in cases of passenger no-show or offloading resulting from the passenger's failure to comply with applicable travel, documentation, security, or boarding requirements, subject to applicable laws.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Minimum Cash Requirement:</strong> Each passenger must carry a minimum amount of USD 350 in cash and present proof of possession at check-in if requested by the Airline or relevant authorities.</div>
+                  <div data-pdf-block="true"><strong style={{ color: '#0f172a' }}>Acceptance of Conditions:</strong> Purchase and/or use of this ticket constitutes the passenger's acknowledgement and acceptance of Taban Airline's Conditions of Carriage, applicable fare rules, baggage policies, and liability limitations.</div>
+                  <div data-pdf-block="true" style={{ gridColumn: '1 / -1' }}><strong style={{ color: '#0f172a' }}>Visa Copies:</strong> Each passenger is required to submit four (4) copies of their valid visa at the boarding counter for verification and record purposes.</div>
                 </div>
                 <div
+                  data-pdf-block="true"
                   style={{
                     marginTop: '6px',
                     paddingTop: '5px',
