@@ -114,6 +114,7 @@ const INITIAL_SEGMENT_FORM = {
 
 export default function SegmentManagement({ flownMode = false }) {
   const {
+    segments = [],
     activeSegments = [],
     flownSegments = [],
     flights,
