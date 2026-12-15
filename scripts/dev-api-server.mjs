@@ -1,7 +1,11 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import dns from 'dns';
 import { pathToFileURL } from 'url';
+
+// Use public DNS for local Windows SRV lookups so ISP DNS never refuses mongodb+srv://
+dns.setServers(['8.8.8.8', '1.1.1.1']);
 
 // Load .env.local for local dev (ALWAYS isolated to bookly_dev_db!)
 const envPath = path.resolve(process.cwd(), '.env.local');
