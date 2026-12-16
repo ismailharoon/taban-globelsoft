@@ -3,9 +3,11 @@ import {
   setAuthCookie,
   clearAuthCookie,
   requireAuth,
+  requireLiveAuth,
   extractToken,
   verifyJwt
 } from './_lib/jwtService.js';
+import { authorizePusherChannel } from './_lib/realtimeService.js';
 import { logAudit } from './_lib/auditService.js';
 import {
   loginWithCredentials,
@@ -33,6 +35,34 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST') {
+      // Handle Pusher private channel auth (pusher-js sends application/x-www-form-urlencoded by default)
+      const queryAction = String(req.query?.action || '').toLowerCase();
+      if (queryAction === 'pusher-auth') {
+        const actor = await requireLiveAuth(db, req, res);
+        if (!actor) return;
+
+        let socketId = '';
+        let channelName = '';
+        if (typeof req.body === 'string') {
+          const params = new URLSearchParams(req.body);
+          socketId = params.get('socket_id') || '';
+          channelName = params.get('channel_name') || '';
+          if (!socketId || !channelName) {
+            try {
+              const parsed = JSON.parse(req.body);
+              socketId = socketId || parsed.socket_id || '';
+              channelName = channelName || parsed.channel_name || '';
+            } catch {}
+          }
+        } else if (req.body && typeof req.body === 'object') {
+          socketId = req.body.socket_id || '';
+          channelName = req.body.channel_name || '';
+        }
+
+        const authResponse = authorizePusherChannel(socketId, channelName, actor);
+        return sendJson(res, 200, authResponse);
+      }
+
       const body = parseJsonBody(req);
       const action = String(body.action || 'login').toLowerCase();
 

@@ -11,6 +11,7 @@ import {
   updateBookingDetailsAtomic,
   deleteBookingAtomic
 } from './_services/bookingService.js';
+import { emitBookingRealtime, emitWalletRealtime } from './_lib/realtimeService.js';
 
 export default async function handler(req, res) {
   setApiHeaders(req, res);
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
         const actor = await requireLiveAuth(db, req, res);
         if (!actor) return;
         const booking = await createBookingAtomic(db, actor, body);
+        await emitBookingRealtime(db, 'booking-created', booking);
         return sendJson(res, 201, { ok: true, booking });
       }
 
@@ -55,6 +57,10 @@ export default async function handler(req, res) {
         if (!actor) return;
         if (actor.SubCompanyID === 'ADMIN' && !(await requireLiveAdmin(db, req, res, 'bookingActions'))) return;
         const result = await issueTicketAtomic(db, actor, body.bookingId);
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -62,6 +68,7 @@ export default async function handler(req, res) {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
         const result = await updateBookingStatusAtomic(db, actor, body.bookingId, 'Approved');
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -75,6 +82,10 @@ export default async function handler(req, res) {
           'Rejected',
           body.reason || ''
         );
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -88,6 +99,10 @@ export default async function handler(req, res) {
           'Ticket Void',
           body.reason || ''
         );
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -102,6 +117,10 @@ export default async function handler(req, res) {
           'Cancelled',
           body.reason || ''
         );
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -109,6 +128,10 @@ export default async function handler(req, res) {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
         const result = await addPassengerAtomic(db, actor, body.bookingId, body.passenger);
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -122,6 +145,7 @@ export default async function handler(req, res) {
           body.passengerId,
           body.passenger
         );
+        await emitBookingRealtime(db, 'booking-updated', booking);
         return sendJson(res, 200, { ok: true, booking });
       }
 
@@ -129,6 +153,10 @@ export default async function handler(req, res) {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
         const result = await deletePassengerAtomic(db, actor, body.bookingId, body.passengerId);
+        await emitBookingRealtime(db, 'booking-updated', result.booking);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -136,13 +164,20 @@ export default async function handler(req, res) {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
         const booking = await updateBookingDetailsAtomic(db, actor, body.bookingId, body.patch || {});
+        await emitBookingRealtime(db, 'booking-updated', booking);
         return sendJson(res, 200, { ok: true, booking });
       }
 
       if (action === 'delete-booking') {
         const actor = await requireLiveAdmin(db, req, res, 'bookingActions');
         if (!actor) return;
+        const existingBeforeDelete = await db.collection('bookings').findOne({
+          AirGroupBookingID: body.bookingId
+        });
         const result = await deleteBookingAtomic(db, actor, body.bookingId);
+        if (existingBeforeDelete) {
+          await emitBookingRealtime(db, 'booking-deleted', existingBeforeDelete);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 

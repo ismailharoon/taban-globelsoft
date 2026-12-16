@@ -3,6 +3,7 @@ import { getDatabase, ensureAdminBootstrap, setApiHeaders, sendJson } from './_l
 import { requireLiveAuth } from './_lib/jwtService.js';
 import { runServerPnrExpiry } from './_services/bookingService.js';
 import { listSegmentsWithInventory } from './_services/segmentService.js';
+import { getPublicRealtimeConfig } from './_lib/realtimeService.js';
 
 function stripSecrets(item) {
   if (!item) return item;
@@ -120,6 +121,7 @@ export default async function handler(req, res) {
 
       return sendJson(res, 200, {
         ok: true,
+        realtime: getPublicRealtimeConfig(),
         state: {
           airports: initialSeedData.airports,
           airlines: initialSeedData.airlines || [],

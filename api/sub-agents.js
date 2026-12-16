@@ -9,6 +9,7 @@ import {
   deleteSubAgentAtomic,
   manageSubAgentUserAtomic
 } from './_services/agentService.js';
+import { emitWalletRealtime } from './_lib/realtimeService.js';
 
 export default async function handler(req, res) {
   setApiHeaders(req, res);
@@ -50,6 +51,9 @@ export default async function handler(req, res) {
       }
       if (action === 'topup') {
         const result = await topUpSubAgentAtomic(db, actor, body.subCompanyId, body);
+        if (result.subAgent) {
+          await emitWalletRealtime(result.subAgent.SubCompanyID, result.subAgent, result.transaction || null);
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
       if (action === 'delete') {

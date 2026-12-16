@@ -6,6 +6,7 @@ import {
   updateSegmentAtomic,
   deleteSegmentAtomic
 } from './_services/segmentService.js';
+import { emitSegmentRealtime } from './_lib/realtimeService.js';
 
 export default async function handler(req, res) {
   setApiHeaders(req, res);
@@ -29,14 +30,17 @@ export default async function handler(req, res) {
 
       if (action === 'create') {
         const segment = await createSegmentAtomic(db, actor, body.segment || body);
+        await emitSegmentRealtime('segment-updated', segment);
         return sendJson(res, 201, { ok: true, segment });
       }
       if (action === 'update') {
         const segment = await updateSegmentAtomic(db, actor, body.segmentId, body.patch || body.segment || {});
+        await emitSegmentRealtime('segment-updated', segment);
         return sendJson(res, 200, { ok: true, segment });
       }
       if (action === 'delete') {
         const result = await deleteSegmentAtomic(db, actor, body.segmentId);
+        await emitSegmentRealtime('segment-deleted', result);
         return sendJson(res, 200, { ok: true, ...result });
       }
       return sendJson(res, 400, { ok: false, error: `Unknown segment action: ${action}` });

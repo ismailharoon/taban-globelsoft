@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import Pusher from 'pusher-js';
 import { initialSeedData } from '../data/seedData';
 import {
   hashPassword,
@@ -579,6 +580,7 @@ export function PortalProvider({ children }) {
   const [loading, setLoading] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(() => Boolean(localStorage.getItem('ota_portal_user')));
   const [activeRequests, setActiveRequests] = useState(0);
+  const [realtimeConfig, setRealtimeConfig] = useState({ enabled: false, key: '', cluster: 'ap2' });
   const [language, setLanguage] = useState('English');
   const [showTimeoutModal, setShowTimeoutModal] = useState(false);
   const [toasts, setToasts] = useState([]);
@@ -599,6 +601,15 @@ export function PortalProvider({ children }) {
     if (!localStorage.getItem('ota_portal_user')) return;
     try {
       const data = await apiCall('/api/db');
+      if (data?.realtime) {
+        setRealtimeConfig((prev) =>
+          prev.key === data.realtime.key &&
+          prev.cluster === data.realtime.cluster &&
+          prev.enabled === data.realtime.enabled
+            ? prev
+            : data.realtime
+        );
+      }
       if (data?.ok && data.state && pendingSavesRef.current === 0) {
         setDbState(data.state);
       }
@@ -622,7 +633,10 @@ export function PortalProvider({ children }) {
     }
     setIsInitialLoading(true);
     fetchRemoteDb();
-    const interval = setInterval(fetchRemoteDb, 15000);
+    // When Pusher real-time WebSocket is active, drop polling to a 3-min safety net;
+    // otherwise keep 15s polling as automatic fallback.
+    const pollMs = realtimeConfig.enabled ? 180000 : 15000;
+    const interval = setInterval(fetchRemoteDb, pollMs);
     const handleFocus = () => fetchRemoteDb();
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') fetchRemoteDb();
@@ -634,7 +648,153 @@ export function PortalProvider({ children }) {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [user, fetchRemoteDb]);
+  }, [user, fetchRemoteDb, realtimeConfig.enabled]);
+
+  // Real-Time WebSocket Sync via Pusher Channels (Admin <-> Admin <-> Sub-Agents in < 200ms)
+  useEffect(() => {
+    if (!user || !realtimeConfig.enabled || !realtimeConfig.key) return;
+
+    const userIsSubAgent = Boolean(user.SubCompanyID && user.SubCompanyID !== 'ADMIN');
+    const pusher = new Pusher(realtimeConfig.key, {
+      cluster: realtimeConfig.cluster || 'ap2',
+      channelAuthorization: {
+        endpoint: '/api/auth?action=pusher-auth',
+        transport: 'ajax'
+      }
+    });
+
+    const upsertBooking = (incoming) => {
+      if (!incoming?.AirGroupBookingID) return;
+      setDbState((prev) => {
+        const list = prev.bookings || [];
+        const idx = list.findIndex((b) => b.AirGroupBookingID === incoming.AirGroupBookingID);
+        const nextBookings =
+          idx >= 0
+            ? list.map((b, i) => (i === idx ? incoming : b))
+            : [incoming, ...list];
+        return { ...prev, bookings: nextBookings };
+      });
+    };
+
+    const removeBooking = (bookingId) => {
+      if (!bookingId) return;
+      setDbState((prev) => ({
+        ...prev,
+        bookings: (prev.bookings || []).filter((b) => b.AirGroupBookingID !== bookingId)
+      }));
+    };
+
+    const primaryChannelName = userIsSubAgent
+      ? `private-agent-${user.SubCompanyID}`
+      : 'private-admins';
+    const primaryChannel = pusher.subscribe(primaryChannelName);
+
+    primaryChannel.bind('booking-created', (payload) => upsertBooking(payload?.booking));
+    primaryChannel.bind('booking-updated', (payload) => upsertBooking(payload?.booking));
+    primaryChannel.bind('booking-deleted', (payload) => removeBooking(payload?.bookingId));
+    primaryChannel.bind('booking-sync-required', () => fetchRemoteDb());
+    primaryChannel.bind('wallet-updated', (payload) => {
+      if (!payload?.subAgent && !payload?.transaction) return;
+      setDbState((prev) => {
+        const nextAgents = payload.subAgent
+          ? (prev.subAgents || []).some((a) => a.SubCompanyID === payload.subAgent.SubCompanyID)
+            ? (prev.subAgents || []).map((a) =>
+                a.SubCompanyID === payload.subAgent.SubCompanyID ? payload.subAgent : a
+              )
+            : [...(prev.subAgents || []), payload.subAgent]
+          : prev.subAgents;
+
+        const existingTxs = prev.creditTransactions || [];
+        const nextTxs =
+          payload.transaction &&
+          !existingTxs.some((t) => t.TransactionID === payload.transaction.TransactionID)
+            ? [payload.transaction, ...existingTxs]
+            : existingTxs;
+
+        return { ...prev, subAgents: nextAgents, creditTransactions: nextTxs };
+      });
+    });
+
+    const inventoryChannel = pusher.subscribe('private-inventory');
+    inventoryChannel.bind('inventory-updated', (payload) => {
+      const updates = Array.isArray(payload?.segments) ? payload.segments : [];
+      if (updates.length === 0) return;
+      const byId = Object.fromEntries(updates.map((u) => [u.AirGroupSegmentID, u]));
+      setDbState((prev) => {
+        const myBookings = prev.bookings || [];
+        const nextSegments = (prev.segments || []).map((seg) => {
+          const snap = byId[seg.AirGroupSegmentID];
+          if (!snap) return seg;
+          if (!userIsSubAgent) {
+            return { ...seg, TotalSeats: snap.TotalSeats ?? seg.TotalSeats, ExternalBookedSeats: 0 };
+          }
+          let myBooked = 0;
+          for (const b of myBookings) {
+            if (
+              b.ApprovalStatus === 'Cancelled' ||
+              b.ApprovalStatus === 'Rejected' ||
+              b.ApprovalStatus === 'Ticket Void'
+            ) {
+              continue;
+            }
+            const segIds = Array.isArray(b.SegmentIDs) ? b.SegmentIDs : [b.AirGroupSegmentID];
+            if (segIds.includes(seg.AirGroupSegmentID)) {
+              myBooked += (Number(b.AdultCount) || 0) + (Number(b.ChildCount) || 0);
+            }
+          }
+          return {
+            ...seg,
+            TotalSeats: snap.TotalSeats ?? seg.TotalSeats,
+            ExternalBookedSeats: Math.max(0, (Number(snap.BookedSeats) || 0) - myBooked)
+          };
+        });
+        return { ...prev, segments: nextSegments };
+      });
+    });
+
+    inventoryChannel.bind('segment-updated', (payload) => {
+      const incoming = payload?.segment;
+      if (!incoming?.AirGroupSegmentID) return;
+      setDbState((prev) => {
+        const list = prev.segments || [];
+        const exists = list.some((s) => s.AirGroupSegmentID === incoming.AirGroupSegmentID);
+        const nextSegments = exists
+          ? list.map((s) =>
+              s.AirGroupSegmentID === incoming.AirGroupSegmentID
+                ? { ...s, ...incoming }
+                : s
+            )
+          : [...list, { ...incoming, ExternalBookedSeats: 0 }];
+        return { ...prev, segments: nextSegments };
+      });
+    });
+
+    inventoryChannel.bind('segment-deleted', (payload) => {
+      const segId = payload?.segmentId;
+      if (!segId) return;
+      setDbState((prev) => ({
+        ...prev,
+        segments: (prev.segments || []).filter((s) => s.AirGroupSegmentID !== segId)
+      }));
+    });
+
+    // If Wi-Fi drops and reconnects, catch up cleanly with a single sync
+    let hasConnectedOnce = false;
+    pusher.connection.bind('connected', () => {
+      if (hasConnectedOnce) {
+        fetchRemoteDb();
+      }
+      hasConnectedOnce = true;
+    });
+
+    return () => {
+      try {
+        pusher.unsubscribe(primaryChannelName);
+        pusher.unsubscribe('private-inventory');
+        pusher.disconnect();
+      } catch {}
+    };
+  }, [user, realtimeConfig.enabled, realtimeConfig.key, realtimeConfig.cluster, fetchRemoteDb]);
 
   // Execute an atomic REST API mutation, await server confirmation, then refresh live state
   const runAtomicApi = useCallback(
