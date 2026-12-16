@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -34,6 +34,116 @@ const DEFAULT_MULTI_LEGS = [
   { id: 'leg-1', fromIata: 'KHI', toIata: 'IKA', departDate: '' },
   { id: 'leg-2', fromIata: 'MHD', toIata: 'KHI', departDate: '' }
 ];
+
+const PassengerRow = React.memo(function PassengerRow({ p, idx, passengerTravelDate, onFieldChange }) {
+  const ageError = p.DOB ? getPassengerAgeError(p, passengerTravelDate) : '';
+  return (
+    <tr className="hover:bg-slate-50">
+      <td className="py-2 px-2.5 font-mono">{idx + 1}</td>
+      <td className="py-2 px-2.5">
+        <span className="px-2 py-0.5 rounded bg-slate-100 text-[#1B3664] font-medium">
+          {p.PassengerType}
+        </span>
+      </td>
+      <td className="py-2 px-2.5">
+        <select
+          value={p.Title}
+          onChange={(e) => onFieldChange(idx, 'Title', e.target.value)}
+          className="px-2 py-1 rounded border border-slate-300 bg-white"
+        >
+          {p.PassengerType === 'Adult' ? (
+            <>
+              <option value="MR">MR</option>
+              <option value="MRS">MRS</option>
+              <option value="MS">MS</option>
+            </>
+          ) : (
+            <>
+              <option value="MSTR">MSTR</option>
+              <option value="MISS">MISS</option>
+            </>
+          )}
+        </select>
+      </td>
+      <td className="py-2 px-2.5">
+        <input
+          type="text"
+          value={p.FirstName}
+          onChange={(e) => onFieldChange(idx, 'FirstName', e.target.value)}
+          placeholder="FIRST NAME"
+          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase"
+          required
+        />
+      </td>
+      <td className="py-2 px-2.5">
+        <input
+          type="text"
+          value={p.LastName}
+          onChange={(e) => onFieldChange(idx, 'LastName', e.target.value)}
+          placeholder="LAST NAME"
+          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase"
+          required
+        />
+      </td>
+      <td className="py-2 px-2.5">
+        <select
+          value={p.Gender}
+          onChange={(e) => onFieldChange(idx, 'Gender', e.target.value)}
+          className="px-2 py-1 rounded border border-slate-300 bg-white"
+        >
+          <option value="Male">Male</option>
+          <option value="Female">Female</option>
+        </select>
+      </td>
+      <td className="py-2 px-2.5">
+        <input
+          type="text"
+          value={p.Nationality}
+          onChange={(e) => onFieldChange(idx, 'Nationality', e.target.value)}
+          className="w-14 px-2 py-1 rounded border border-slate-300 uppercase font-mono text-center"
+        />
+      </td>
+      <td className="py-2 px-2.5">
+        <DateInputDDMMYYYY
+          value={p.DOB}
+          onChange={(iso) => onFieldChange(idx, 'DOB', iso)}
+          placeholder="DD/MM/YYYY"
+          className={`w-28 px-2 py-1 rounded border font-mono text-center ${
+            ageError ? 'border-red-500' : 'border-slate-300'
+          }`}
+          required
+        />
+        {ageError && <p className="mt-1 max-w-36 text-[10px] text-red-600">{ageError}</p>}
+      </td>
+      <td className="py-2 px-2.5">
+        <input
+          type="text"
+          value={p.PassportNumber}
+          onChange={(e) => onFieldChange(idx, 'PassportNumber', e.target.value)}
+          placeholder="PASSPORT #"
+          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase font-mono"
+          required
+        />
+      </td>
+      <td className="py-2 px-2.5">
+        <DateInputDDMMYYYY
+          value={p.PassportIssueDate}
+          onChange={(iso) => onFieldChange(idx, 'PassportIssueDate', iso)}
+          placeholder="DD/MM/YYYY"
+          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
+        />
+      </td>
+      <td className="py-2 px-2.5">
+        <DateInputDDMMYYYY
+          value={p.PassportExpiryDate}
+          onChange={(iso) => onFieldChange(idx, 'PassportExpiryDate', iso)}
+          placeholder="DD/MM/YYYY"
+          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
+        />
+      </td>
+    </tr>
+  );
+});
 
 export default function FlightPOS() {
   const {
@@ -419,7 +529,7 @@ export default function FlightPOS() {
     setMultiCityLegs(DEFAULT_MULTI_LEGS);
   };
 
-  const updatePassengerField = (idx, field, val) => {
+  const updatePassengerField = useCallback((idx, field, val) => {
     setPassengers((prev) => {
       const next = [...prev];
       const updated = { ...next[idx], [field]: val };
@@ -430,7 +540,7 @@ export default function FlightPOS() {
       next[idx] = updated;
       return next;
     });
-  };
+  }, []);
 
   const getSegmentUnitFares = (seg) => {
     const isRT = tripType === 'Round Trip';
@@ -1337,122 +1447,13 @@ export default function FlightPOS() {
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {passengers.map((p, idx) => (
-                    <tr key={p.id || idx} className="hover:bg-slate-50">
-                      <td className="py-2 px-2.5 font-mono">{idx + 1}</td>
-                      <td className="py-2 px-2.5">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-[#1B3664] font-medium">
-                          {p.PassengerType}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <select
-                          value={p.Title}
-                          onChange={(e) => updatePassengerField(idx, 'Title', e.target.value)}
-                          className="px-2 py-1 rounded border border-slate-300 bg-white"
-                        >
-                          {p.PassengerType === 'Adult' ? (
-                            <>
-                              <option value="MR">MR</option>
-                              <option value="MRS">MRS</option>
-                              <option value="MS">MS</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="MSTR">MSTR</option>
-                              <option value="MISS">MISS</option>
-                            </>
-                          )}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <input
-                          type="text"
-                          value={p.FirstName}
-                          onChange={(e) => updatePassengerField(idx, 'FirstName', e.target.value)}
-                          placeholder="FIRST NAME"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase"
-                          required
-                        />
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <input
-                          type="text"
-                          value={p.LastName}
-                          onChange={(e) => updatePassengerField(idx, 'LastName', e.target.value)}
-                          placeholder="LAST NAME"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase"
-                          required
-                        />
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <select
-                          value={p.Gender}
-                          onChange={(e) => updatePassengerField(idx, 'Gender', e.target.value)}
-                          className="px-2 py-1 rounded border border-slate-300 bg-white"
-                        >
-                          <option value="Male">Male</option>
-                          <option value="Female">Female</option>
-                        </select>
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <input
-                          type="text"
-                          value={p.Nationality}
-                          onChange={(e) => updatePassengerField(idx, 'Nationality', e.target.value)}
-                          className="w-14 px-2 py-1 rounded border border-slate-300 uppercase font-mono text-center"
-                        />
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <DateInputDDMMYYYY
-                          value={p.DOB}
-                          onChange={(iso) => updatePassengerField(idx, 'DOB', iso)}
-                          placeholder="DD/MM/YYYY"
-                          className={`w-28 px-2 py-1 rounded border font-mono text-center ${
-                            p.DOB && getPassengerAgeError(p, passengerTravelDate)
-                              ? 'border-red-500'
-                              : 'border-slate-300'
-                          }`}
-                          required
-                        />
-                        {p.DOB && getPassengerAgeError(p, passengerTravelDate) && (
-                          <p className="mt-1 max-w-36 text-[10px] text-red-600">
-                            {getPassengerAgeError(p, passengerTravelDate)}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <input
-                          type="text"
-                          value={p.PassportNumber}
-                          onChange={(e) =>
-                            updatePassengerField(idx, 'PassportNumber', e.target.value)
-                          }
-                          placeholder="PASSPORT #"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 uppercase font-mono"
-                          required
-                        />
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <DateInputDDMMYYYY
-                          value={p.PassportIssueDate}
-                          onChange={(iso) =>
-                            updatePassengerField(idx, 'PassportIssueDate', iso)
-                          }
-                          placeholder="DD/MM/YYYY"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
-                        />
-                      </td>
-                      <td className="py-2 px-2.5">
-                        <DateInputDDMMYYYY
-                          value={p.PassportExpiryDate}
-                          onChange={(iso) =>
-                            updatePassengerField(idx, 'PassportExpiryDate', iso)
-                          }
-                          placeholder="DD/MM/YYYY"
-                          className="w-28 px-2 py-1 rounded border border-slate-300 font-mono text-center"
-                        />
-                      </td>
-                    </tr>
+                    <PassengerRow
+                      key={p.id || idx}
+                      p={p}
+                      idx={idx}
+                      passengerTravelDate={passengerTravelDate}
+                      onFieldChange={updatePassengerField}
+                    />
                   ))}
                 </tbody>
               </table>

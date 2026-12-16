@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import BooklyLogo from './BooklyLogo';
-import BooklyLoader from './BooklyLoader';
 import { formatCurrencyPKR } from '../utils/exporters';
 import { validateStrongPassword } from '../utils/security';
 
@@ -523,25 +522,69 @@ export default function Layout({ children }) {
         {/* PAGE CONTENT */}
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden relative">
           {isInitialLoading ? (
-            <div className="min-h-[65vh] flex items-center justify-center">
-              <BooklyLoader
-                size="lg"
-                title="Loading Portal Data..."
-                subtitle="Syncing live flights & reservations"
-              />
+            <div className="space-y-5 animate-pulse">
+              {/* Skeleton Page Header */}
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="h-3 w-36 rounded bg-slate-200" />
+                  <div className="h-6 w-60 rounded-lg bg-slate-200/90" />
+                </div>
+                <div className="h-9 w-32 rounded-lg bg-slate-200" />
+              </div>
+
+              {/* Skeleton KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((k) => (
+                  <div
+                    key={k}
+                    className="bg-white rounded-xl border border-slate-200 p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="h-3 w-24 rounded bg-slate-200" />
+                      <div className="w-8 h-8 rounded-lg bg-slate-100" />
+                    </div>
+                    <div className="h-7 w-28 rounded bg-slate-200/90" />
+                    <div className="h-2.5 w-36 rounded bg-slate-100" />
+                  </div>
+                ))}
+              </div>
+
+              {/* Skeleton Table Card */}
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                  <div className="h-4 w-44 rounded bg-slate-200" />
+                  <div className="h-7 w-28 rounded-lg bg-slate-100" />
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {[1, 2, 3, 4, 5, 6].map((row) => (
+                    <div key={row} className="px-5 py-3.5 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3 flex-1">
+                        <div className="h-4 w-20 rounded bg-slate-200" />
+                        <div className="h-4 w-40 rounded bg-slate-100" />
+                        <div className="h-4 w-28 rounded bg-slate-100 hidden sm:block" />
+                      </div>
+                      <div className="h-6 w-20 rounded-full bg-slate-100" />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : (
             children
           )}
 
-          {/* Global Atomic Action Spinner */}
+          {/* Non-Blocking Compact Floating Pill during Atomic API Saves */}
           {isMutating && (
-            <BooklyLoader
-              overlay
-              size="md"
-              title="Processing..."
-              subtitle="Please wait while we save changes"
-            />
+            <div className="fixed bottom-5 right-5 z-50 bg-white/95 backdrop-blur-xs border border-slate-200 shadow-lg rounded-full pl-2 pr-4 py-1.5 flex items-center gap-2.5">
+              <div className="relative w-7 h-7 flex items-center justify-center shrink-0">
+                <div
+                  className="absolute inset-0 rounded-full border-2 border-slate-200 border-t-[#1B3664] border-r-[#38BDF8] animate-spin"
+                  style={{ animationDuration: '0.75s' }}
+                />
+                <BooklyLogo size={16} />
+              </div>
+              <span className="text-xs font-semibold text-slate-700">Saving...</span>
+            </div>
           )}
         </main>
 
