@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Printer, Users, X, Loader2 } from 'lucide-react';
-import html2canvas from 'html2canvas';
 import BooklyLoader from './BooklyLoader';
 
 function extractTime(dtStr) {
@@ -222,6 +221,7 @@ export default function TicketPrintModal({ booking, onClose }) {
         paxRows
       };
 
+      const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(clone, {
         scale,
         useCORS: true,

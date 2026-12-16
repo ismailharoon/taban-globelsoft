@@ -19,6 +19,7 @@ import {
   Clock
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
+import { apiCall } from '../utils/apiClient';
 import { formatCurrencyPKR, formatDateTime } from '../utils/exporters';
 import TicketPrintModal from '../components/TicketPrintModal';
 import ConfirmActionModal from '../components/ConfirmActionModal';
@@ -40,6 +41,7 @@ export default function FlightBookings() {
     isSubAgent,
     hasPermission,
     bookings,
+    segments = [],
     subAgents,
     approveBooking,
     rejectBooking,
@@ -57,9 +59,18 @@ export default function FlightBookings() {
   const [statusFilter, setStatusFilter] = useState('Pending');
   const [agentFilter, setAgentFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 30;
   const [expandedRows, setExpandedRows] = useState({});
+  const [serverPage, setServerPage] = useState({
+    loaded: false,
+    bookings: [],
+    total: 0,
+    totalPages: 1,
+    counts: null
+  });
+  const [pageLoading, setPageLoading] = useState(false);
 
   // Modals state
   const [printBooking, setPrintBooking] = useState(null);
@@ -131,15 +142,80 @@ export default function FlightBookings() {
   }, [bookings, statusFilter, agentFilter, searchText]);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [statusFilter, agentFilter, searchText]);
+    const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchText]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, agentFilter, debouncedSearch]);
+
+  // True Server-Side Pagination (30 records/page via GET /api/bookings)
+  // Auto-refreshes silently whenever Pusher real-time events or local actions update `bookings`
+  useEffect(() => {
+    let cancelled = false;
+    const loadPage = async () => {
+      setPageLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(currentPage),
+          limit: String(PAGE_SIZE),
+          status: statusFilter,
+          subCompanyId: agentFilter
+        });
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        const res = await apiCall(`/api/bookings?${params.toString()}`);
+        if (!cancelled && res?.ok && Array.isArray(res.bookings)) {
+          setServerPage({
+            loaded: true,
+            bookings: res.bookings,
+            total: Number(res.total) || 0,
+            totalPages: Math.max(1, Number(res.totalPages) || 1),
+            counts: res.counts || null
+          });
+        }
+      } catch {
+        // Fallback smoothly to in-memory filteredBookings if request fails
+      } finally {
+        if (!cancelled) setPageLoading(false);
+      }
+    };
+    loadPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage, statusFilter, agentFilter, debouncedSearch, bookings]);
+
+  const segmentsById = useMemo(
+    () => Object.fromEntries((segments || []).map((s) => [s.AirGroupSegmentID, s])),
+    [segments]
+  );
+
+  const enrichedServerBookings = useMemo(() => {
+    return (serverPage.bookings || []).map((b) => {
+      const directSegs = Array.isArray(b.SegmentIDs)
+        ? b.SegmentIDs.map((id) => segmentsById[id]).filter(Boolean)
+        : b.AirGroupSegmentID && segmentsById[b.AirGroupSegmentID]
+        ? [segmentsById[b.AirGroupSegmentID]]
+        : [];
+      return {
+        ...b,
+        Segments: directSegs.length > 0 ? directSegs : Array.isArray(b.Segments) ? b.Segments : []
+      };
+    });
+  }, [serverPage.bookings, segmentsById]);
+
+  const activeCounts = serverPage.loaded && serverPage.counts ? serverPage.counts : counts;
+  const totalMatching = serverPage.loaded ? serverPage.total : filteredBookings.length;
+  const totalPages = serverPage.loaded
+    ? serverPage.totalPages
+    : Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedBookings = useMemo(() => {
+    if (serverPage.loaded) return enrichedServerBookings;
     const start = (safePage - 1) * PAGE_SIZE;
     return filteredBookings.slice(start, start + PAGE_SIZE);
-  }, [filteredBookings, safePage]);
+  }, [serverPage.loaded, enrichedServerBookings, filteredBookings, safePage]);
 
   const renderStatusBadge = (status) => {
     switch (status) {
@@ -294,7 +370,7 @@ export default function FlightBookings() {
                     active ? 'bg-white/20 text-white' : 'bg-slate-100 text-[#1B3664]'
                   }`}
                 >
-                  {counts[tab.key] ?? 0}
+                  {activeCounts[tab.key] ?? 0}
                 </span>
               </button>
             );
@@ -351,7 +427,7 @@ export default function FlightBookings() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
-              {filteredBookings.length === 0 ? (
+              {totalMatching === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-slate-500">
                     No flight bookings match your current filter criteria.
@@ -839,20 +915,25 @@ export default function FlightBookings() {
           </table>
         </div>
 
-        {/* Pagination Bar (30 records per page) */}
-        {filteredBookings.length > 0 && (
+        {/* Pagination Bar (Server-Side 30 records per page) */}
+        {totalMatching > 0 && (
           <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
-            <div>
-              Showing{' '}
-              <span className="font-semibold text-slate-900">
-                {(safePage - 1) * PAGE_SIZE + 1}
-              </span>{' '}
-              to{' '}
-              <span className="font-semibold text-slate-900">
-                {Math.min(safePage * PAGE_SIZE, filteredBookings.length)}
-              </span>{' '}
-              of <span className="font-semibold text-slate-900">{filteredBookings.length}</span>{' '}
-              bookings
+            <div className="flex items-center gap-2">
+              <span>
+                Showing{' '}
+                <span className="font-semibold text-slate-900">
+                  {(safePage - 1) * PAGE_SIZE + 1}
+                </span>{' '}
+                to{' '}
+                <span className="font-semibold text-slate-900">
+                  {Math.min(safePage * PAGE_SIZE, totalMatching)}
+                </span>{' '}
+                of <span className="font-semibold text-slate-900">{totalMatching}</span>{' '}
+                bookings
+              </span>
+              {pageLoading && (
+                <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-slate-300 border-t-[#1B3664] animate-spin" />
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               <button

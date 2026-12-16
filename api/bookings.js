@@ -32,6 +32,7 @@ export default async function handler(req, res) {
           limit: result.limit,
           total: result.total,
           totalPages: result.totalPages,
+          counts: result.counts,
           count: result.bookings.length,
           bookings: result.bookings
         });

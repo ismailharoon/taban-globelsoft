@@ -1,16 +1,26 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { usePortal } from './context/PortalContext';
 import Layout from './components/Layout';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import FlightBookings from './pages/FlightBookings';
-import FlightManagement from './pages/FlightManagement';
-import FlightPOS from './pages/FlightPOS';
-import SegmentManagement from './pages/SegmentManagement';
-import FlownFlights from './pages/FlownFlights';
-import ManageSubAgents from './pages/ManageSubAgents';
-import ManageAdmins from './pages/ManageAdmins';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const FlightBookings = lazy(() => import('./pages/FlightBookings'));
+const FlightManagement = lazy(() => import('./pages/FlightManagement'));
+const FlightPOS = lazy(() => import('./pages/FlightPOS'));
+const SegmentManagement = lazy(() => import('./pages/SegmentManagement'));
+const FlownFlights = lazy(() => import('./pages/FlownFlights'));
+const ManageSubAgents = lazy(() => import('./pages/ManageSubAgents'));
+const ManageAdmins = lazy(() => import('./pages/ManageAdmins'));
+
+function PageFallback() {
+  return (
+    <div className="space-y-4 animate-pulse py-4">
+      <div className="h-6 w-52 rounded-lg bg-slate-200" />
+      <div className="h-44 w-full rounded-xl bg-white border border-slate-200" />
+    </div>
+  );
+}
 
 function getFirstAllowedAdminRoute(hasPermission, isMasterAdmin) {
   if (hasPermission('bookings')) return '/FlightBookings';
@@ -41,7 +51,11 @@ function ProtectedShell({ children, adminOnly = false, masterOnly = false, permK
   if (!isSubAgent && permKey && !hasPermission(permKey)) {
     return <Navigate to={getFirstAllowedAdminRoute(hasPermission, isMasterAdmin)} replace />;
   }
-  return <Layout>{children}</Layout>;
+  return (
+    <Layout>
+      <Suspense fallback={<PageFallback />}>{children}</Suspense>
+    </Layout>
+  );
 }
 
 export default function App() {

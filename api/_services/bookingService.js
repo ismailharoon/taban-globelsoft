@@ -43,12 +43,15 @@ export async function runServerPnrExpiry(db) {
 
 export async function listBookings(db, actor, query = {}) {
   await runServerPnrExpiry(db);
-  const filter = {};
+  const baseScope = {};
   const isSubAgent = actor.SubCompanyID && actor.SubCompanyID !== 'ADMIN';
 
   if (isSubAgent) {
-    filter.SubCompanyID = actor.SubCompanyID;
-  } else if (query.subCompanyId && query.subCompanyId !== 'ALL') {
+    baseScope.SubCompanyID = actor.SubCompanyID;
+  }
+
+  const filter = { ...baseScope };
+  if (!isSubAgent && query.subCompanyId && query.subCompanyId !== 'ALL') {
     filter.SubCompanyID = query.subCompanyId;
   }
 
@@ -61,6 +64,29 @@ export async function listBookings(db, actor, query = {}) {
   if (query.pnr) {
     filter.PNR = String(query.pnr).trim().toUpperCase();
   }
+  if (query.search && String(query.search).trim()) {
+    const escaped = String(query.search)
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(escaped, 'i');
+    const searchOr = [
+      { PNR: rx },
+      { AirGroupBookingID: rx },
+      { SubCompanyName: rx },
+      { EmailAddress: rx },
+      { FlightTitle: rx },
+      { 'Passengers.FirstName': rx },
+      { 'Passengers.LastName': rx },
+      { 'Passengers.PassportNumber': rx },
+      { 'Passengers.TicketNumber': rx }
+    ];
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, { $or: searchOr }];
+      delete filter.$or;
+    } else {
+      filter.$or = searchOr;
+    }
+  }
 
   const cursor = db
     .collection('bookings')
@@ -71,16 +97,40 @@ export async function listBookings(db, actor, query = {}) {
   if (query.page !== undefined || query.limit !== undefined) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 30));
-    const [total, bookings] = await Promise.all([
+    const [total, bookings, aggCounts] = await Promise.all([
       db.collection('bookings').countDocuments(filter),
-      cursor.skip((page - 1) * limit).limit(limit).toArray()
+      cursor.skip((page - 1) * limit).limit(limit).toArray(),
+      db
+        .collection('bookings')
+        .aggregate([
+          { $match: baseScope },
+          { $group: { _id: '$ApprovalStatus', count: { $sum: 1 } } }
+        ])
+        .toArray()
     ]);
+
+    const counts = {
+      All: 0,
+      Pending: 0,
+      Approved: 0,
+      Rejected: 0,
+      'Ticket Issued': 0,
+      'Ticket Void': 0,
+      Cancelled: 0
+    };
+    for (const row of aggCounts) {
+      const c = Number(row.count) || 0;
+      counts.All += c;
+      if (counts[row._id] !== undefined) counts[row._id] = c;
+    }
+
     return {
       paginated: true,
       page,
       limit,
       total,
       totalPages: Math.max(1, Math.ceil(total / limit)),
+      counts,
       bookings
     };
   }
