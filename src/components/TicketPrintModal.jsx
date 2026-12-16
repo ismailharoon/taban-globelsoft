@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Printer, Users, X, Loader2 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import BooklyLoader from './BooklyLoader';
@@ -110,8 +110,39 @@ function buildCode39Bars(rawText) {
 
 export default function TicketPrintModal({ booking, onClose }) {
   const printRef = useRef(null);
+  const preRenderPromiseRef = useRef(null);
   const [busyAction, setBusyAction] = useState(null);
   const [progressText, setProgressText] = useState('');
+
+  // Pre-render the ticket canvas silently right after the modal opens so clicking
+  // "Print" or "Print Individual" opens the print dialog almost instantly!
+  useEffect(() => {
+    if (!booking) return;
+    preRenderPromiseRef.current = null;
+    const timer = setTimeout(() => {
+      if (printRef.current && !preRenderPromiseRef.current) {
+        preRenderPromiseRef.current = renderTicketCanvas(1.75).catch(() => {
+          preRenderPromiseRef.current = null;
+          return null;
+        });
+      }
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      preRenderPromiseRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booking?.AirGroupBookingID, booking?.ApprovalStatus, booking?.Passengers?.length]);
+
+  const getTicketCanvasCached = async () => {
+    if (preRenderPromiseRef.current) {
+      const cached = await preRenderPromiseRef.current;
+      if (cached) return cached;
+    }
+    const fresh = renderTicketCanvas(1.75);
+    preRenderPromiseRef.current = fresh;
+    return await fresh;
+  };
 
   if (!booking) return null;
 
@@ -305,7 +336,7 @@ export default function TicketPrintModal({ booking, onClose }) {
           window.onload = function() {
             setTimeout(function() {
               window.print();
-            }, 300);
+            }, 80);
           };
         </script>
       </body>
@@ -320,7 +351,7 @@ export default function TicketPrintModal({ booking, onClose }) {
     setProgressText('Preparing Print...');
     const win = window.open('', '_blank', 'width=920,height=980');
     try {
-      const { canvas, protectedRanges } = await renderTicketCanvas(2.0);
+      const { canvas, protectedRanges } = await getTicketCanvasCached();
       const maxPageHeightPx = Math.floor((285 / 198) * canvas.width);
       const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
       if (!win) {
@@ -353,9 +384,8 @@ export default function TicketPrintModal({ booking, onClose }) {
       );
     }
     try {
-      // Single-pass capture: render the entire ticket ONCE, then assemble each passenger's
-      // standalone full e-ticket in <1ms using native canvas drawImage (4x-5x faster!)
-      const { canvas, layoutMetrics } = await renderTicketCanvas(2.0);
+      // Single-pass capture (reuses background pre-rendered canvas for instant output!)
+      const { canvas, layoutMetrics } = await getTicketCanvasCached();
       const { headerEnd, tableBoxLeft, tableBoxWidth, disclaimerTop, paxRows, scale } = layoutMetrics;
       const disclaimerH = Math.max(0, canvas.height - disclaimerTop);
       const gapPx = Math.round(18 * scale);
