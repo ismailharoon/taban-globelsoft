@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Download, Printer, X, Loader2 } from 'lucide-react';
+import { Printer, Users, X, Loader2 } from 'lucide-react';
 import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import BooklyLoader from './BooklyLoader';
 
 function extractTime(dtStr) {
@@ -112,6 +111,7 @@ function buildCode39Bars(rawText) {
 export default function TicketPrintModal({ booking, onClose }) {
   const printRef = useRef(null);
   const [busyAction, setBusyAction] = useState(null);
+  const [progressText, setProgressText] = useState('');
 
   if (!booking) return null;
 
@@ -122,7 +122,7 @@ export default function TicketPrintModal({ booking, onClose }) {
 
   const barcodeData = buildCode39Bars(booking.PNR);
 
-  const renderTicketCanvas = async () => {
+  const renderTicketCanvas = async (onlyPassengerIndex = null, scale = 2.5) => {
     if (!printRef.current) throw new Error('Ticket preview is not ready.');
 
     // Clone into an off-screen, unclipped full-height container so the modal's
@@ -148,6 +148,20 @@ export default function TicketPrintModal({ booking, onClose }) {
     clone.style.borderRadius = '0';
     clone.style.padding = '16px 20px';
 
+    // When printing individual tickets, keep ONLY the single passenger row in this clone
+    if (onlyPassengerIndex !== null) {
+      const rows = Array.from(clone.querySelectorAll('tbody tr'));
+      rows.forEach((tr, idx) => {
+        if (idx !== onlyPassengerIndex) {
+          tr.remove();
+        } else {
+          tr.style.borderBottom = 'none';
+          const firstCell = tr.querySelector('td');
+          if (firstCell) firstCell.textContent = '01';
+        }
+      });
+    }
+
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
 
@@ -157,7 +171,6 @@ export default function TicketPrintModal({ booking, onClose }) {
       );
       const fullWidth = Math.ceil(clone.scrollWidth || 790);
       const fullHeight = Math.ceil(clone.scrollHeight || clone.offsetHeight);
-      const scale = 2.5;
 
       // Measure exact Y bounds of every table row (<tr>) and atomic block so a page break
       // NEVER slices through the middle of a passenger row or disclaimer clause.
@@ -236,125 +249,123 @@ export default function TicketPrintModal({ booking, onClose }) {
     return pages;
   };
 
-  const handleDownloadPdf = async () => {
-    if (busyAction) return;
-    setBusyAction('pdf');
-    try {
-      const { canvas, protectedRanges } = await renderTicketCanvas();
+  const writePrintWindow = (win, pageCanvases, titleSuffix = '') => {
+    const pagesHtml = pageCanvases
+      .map(
+        (pCanvas, idx) =>
+          `<div class="ticket-page"><img src="${pCanvas.toDataURL('image/png')}" alt="Electronic Ticket ${booking.PNR} Page ${idx + 1}" /></div>`
+      )
+      .join('');
 
-      // Generate random owner password so PDF opens/prints freely without prompt
-      // while locking modification, copying, and Word editing permissions.
-      const randomOwnerPwd = `BKLY-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4',
-        compress: true,
-        encryption: {
-          userPassword: '',
-          ownerPassword: randomOwnerPwd,
-          userPermissions: ['print']
-        }
-      });
-
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 6;
-      const renderW = pageW - margin * 2;
-      const maxH = pageH - margin * 2;
-
-      // Always keep full A4 width (never shrink horizontally); split cleanly across pages if tall
-      const maxPageHeightPx = Math.floor((maxH / renderW) * canvas.width);
-      const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
-
-      pageCanvases.forEach((pCanvas, idx) => {
-        if (idx > 0) pdf.addPage();
-        const sliceRenderH = (pCanvas.height / pCanvas.width) * renderW;
-        const imgData = pCanvas.toDataURL('image/png');
-        pdf.addImage(imgData, 'PNG', margin, margin, renderW, sliceRenderH, undefined, 'FAST');
-      });
-
-      const safePnr = String(booking.PNR || 'TICKET').replace(/[^A-Za-z0-9_-]/g, '');
-      pdf.save(`ETicket_${safePnr}.pdf`);
-    } catch (err) {
-      console.error('PDF generation failed:', err);
-    } finally {
-      setBusyAction(null);
-    }
+    win.document.open();
+    win.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>Electronic Ticket Receipt - ${booking.PNR}${titleSuffix}</title>
+        <style>
+          @page { size: A4 portrait; margin: 6mm; }
+          * { box-sizing: border-box; }
+          body {
+            background: #FFFFFF;
+            margin: 0;
+            padding: 0;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .ticket-page {
+            width: 100%;
+            page-break-after: always;
+            break-after: page;
+            display: flex;
+            justify-content: center;
+          }
+          .ticket-page:last-child {
+            page-break-after: auto;
+            break-after: auto;
+          }
+          img {
+            width: 100%;
+            max-width: 198mm;
+            height: auto;
+            display: block;
+          }
+        </style>
+      </head>
+      <body>
+        ${pagesHtml}
+        <script>
+          window.onload = function() {
+            setTimeout(function() {
+              window.print();
+            }, 300);
+          };
+        </script>
+      </body>
+      </html>
+    `);
+    win.document.close();
   };
 
   const handlePrint = async () => {
     if (busyAction) return;
     setBusyAction('print');
+    setProgressText('Preparing Print...');
+    const win = window.open('', '_blank', 'width=920,height=980');
     try {
-      const { canvas, protectedRanges } = await renderTicketCanvas();
+      const { canvas, protectedRanges } = await renderTicketCanvas(null, 2.5);
       const maxPageHeightPx = Math.floor((285 / 198) * canvas.width);
       const pageCanvases = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
-      const pagesHtml = pageCanvases
-        .map(
-          (pCanvas, idx) =>
-            `<div class="ticket-page"><img src="${pCanvas.toDataURL('image/png')}" alt="Electronic Ticket ${booking.PNR} Page ${idx + 1}" /></div>`
-        )
-        .join('');
-
-      const win = window.open('', '_blank', 'width=920,height=980');
       if (!win) {
         window.print();
         return;
       }
-      win.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8" />
-          <title>Electronic Ticket Receipt - ${booking.PNR}</title>
-          <style>
-            @page { size: A4 portrait; margin: 6mm; }
-            * { box-sizing: border-box; }
-            body {
-              background: #FFFFFF;
-              margin: 0;
-              padding: 0;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            .ticket-page {
-              width: 100%;
-              page-break-after: always;
-              break-after: page;
-              display: flex;
-              justify-content: center;
-            }
-            .ticket-page:last-child {
-              page-break-after: auto;
-              break-after: auto;
-            }
-            img {
-              width: 100%;
-              max-width: 198mm;
-              height: auto;
-              display: block;
-            }
-          </style>
-        </head>
-        <body>
-          ${pagesHtml}
-          <script>
-            window.onload = function() {
-              setTimeout(function() {
-                window.print();
-              }, 250);
-            };
-          </script>
-        </body>
-        </html>
-      `);
-      win.document.close();
+      writePrintWindow(win, pageCanvases);
     } catch (err) {
       console.error('Ticket print failed:', err);
+      if (win) win.close();
       window.print();
     } finally {
       setBusyAction(null);
+      setProgressText('');
+    }
+  };
+
+  const handlePrintIndividual = async () => {
+    if (busyAction) return;
+    const totalPax = (booking.Passengers || []).length;
+    if (totalPax <= 1) {
+      return handlePrint();
+    }
+    setBusyAction('individual');
+    setProgressText(`Preparing 1 / ${totalPax}...`);
+    const win = window.open('', '_blank', 'width=920,height=980');
+    if (win) {
+      win.document.write(
+        '<!DOCTYPE html><html><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;">Preparing individual passenger e-tickets...</body></html>'
+      );
+    }
+    try {
+      const allPages = [];
+      for (let i = 0; i < totalPax; i++) {
+        setProgressText(`Preparing Pax ${i + 1} / ${totalPax}...`);
+        const { canvas, protectedRanges } = await renderTicketCanvas(i, 2.0);
+        const maxPageHeightPx = Math.floor((285 / 198) * canvas.width);
+        const paxPages = sliceCanvasToPages(canvas, maxPageHeightPx, protectedRanges);
+        allPages.push(...paxPages);
+      }
+      if (!win) {
+        window.print();
+        return;
+      }
+      writePrintWindow(win, allPages, ' (Individual)');
+    } catch (err) {
+      console.error('Individual ticket print failed:', err);
+      if (win) win.close();
+    } finally {
+      setBusyAction(null);
+      setProgressText('');
     }
   };
 
@@ -378,18 +389,6 @@ export default function TicketPrintModal({ booking, onClose }) {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={handleDownloadPdf}
-              disabled={Boolean(busyAction)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
-            >
-              {busyAction === 'pdf' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              {busyAction === 'pdf' ? 'Generating PDF...' : 'Download PDF'}
-            </button>
-            <button
               onClick={handlePrint}
               disabled={Boolean(busyAction)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
@@ -400,6 +399,19 @@ export default function TicketPrintModal({ booking, onClose }) {
                 <Printer className="w-3.5 h-3.5" />
               )}
               {busyAction === 'print' ? 'Preparing...' : 'Print'}
+            </button>
+            <button
+              onClick={handlePrintIndividual}
+              disabled={Boolean(busyAction)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 font-semibold text-xs transition cursor-pointer shadow-xs"
+              title="Print separate full ticket page for each passenger"
+            >
+              {busyAction === 'individual' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Users className="w-3.5 h-3.5" />
+              )}
+              {busyAction === 'individual' ? 'Preparing...' : 'Print Individual'}
             </button>
             <button
               onClick={onClose}
@@ -417,8 +429,7 @@ export default function TicketPrintModal({ booking, onClose }) {
             <BooklyLoader
               overlay
               size="md"
-              title={busyAction === 'pdf' ? 'Generating PDF...' : 'Preparing Print...'}
-              subtitle="Rendering high-resolution e-ticket"
+              title={progressText || 'Preparing Print...'}
             />
           )}
           <div
