@@ -65,6 +65,7 @@ export default function FlightBookings() {
   const [expandedRows, setExpandedRows] = useState({});
   const [serverPage, setServerPage] = useState({
     loaded: false,
+    key: '',
     bookings: [],
     total: 0,
     totalPages: 1,
@@ -150,8 +151,11 @@ export default function FlightBookings() {
     setCurrentPage(1);
   }, [statusFilter, agentFilter, debouncedSearch]);
 
-  // True Server-Side Pagination (30 records/page via GET /api/bookings)
-  // Auto-refreshes silently whenever Pusher real-time events or local actions update `bookings`
+  const queryKey = `${currentPage}|${statusFilter}|${agentFilter}|${debouncedSearch}`;
+
+  // True Server-Side Pagination (30 records/page via GET /api/bookings) with 0ms instant tab preview:
+  // When switching tabs/filters/search, immediately display matching in-memory rows (0ms lag) while
+  // silently verifying the exact server page & counts in the background.
   useEffect(() => {
     let cancelled = false;
     const loadPage = async () => {
@@ -168,6 +172,7 @@ export default function FlightBookings() {
         if (!cancelled && res?.ok && Array.isArray(res.bookings)) {
           setServerPage({
             loaded: true,
+            key: queryKey,
             bookings: res.bookings,
             total: Number(res.total) || 0,
             totalPages: Math.max(1, Number(res.totalPages) || 1),
@@ -184,7 +189,7 @@ export default function FlightBookings() {
     return () => {
       cancelled = true;
     };
-  }, [currentPage, statusFilter, agentFilter, debouncedSearch, bookings]);
+  }, [queryKey, currentPage, statusFilter, agentFilter, debouncedSearch, bookings]);
 
   const segmentsById = useMemo(
     () => Object.fromEntries((segments || []).map((s) => [s.AirGroupSegmentID, s])),
@@ -205,17 +210,18 @@ export default function FlightBookings() {
     });
   }, [serverPage.bookings, segmentsById]);
 
+  const isServerPageCurrent = serverPage.loaded && serverPage.key === queryKey;
   const activeCounts = serverPage.loaded && serverPage.counts ? serverPage.counts : counts;
-  const totalMatching = serverPage.loaded ? serverPage.total : filteredBookings.length;
-  const totalPages = serverPage.loaded
+  const totalMatching = isServerPageCurrent ? serverPage.total : filteredBookings.length;
+  const totalPages = isServerPageCurrent
     ? serverPage.totalPages
     : Math.max(1, Math.ceil(filteredBookings.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedBookings = useMemo(() => {
-    if (serverPage.loaded) return enrichedServerBookings;
+    if (isServerPageCurrent) return enrichedServerBookings;
     const start = (safePage - 1) * PAGE_SIZE;
     return filteredBookings.slice(start, start + PAGE_SIZE);
-  }, [serverPage.loaded, enrichedServerBookings, filteredBookings, safePage]);
+  }, [isServerPageCurrent, enrichedServerBookings, filteredBookings, safePage]);
 
   const renderStatusBadge = (status) => {
     switch (status) {
